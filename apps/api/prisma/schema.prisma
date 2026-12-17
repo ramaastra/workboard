@@ -6,3 +6,147 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+enum UserRole {
+  ADMIN
+  EMPLOYEE
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  INACTIVE
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum AuditEntityType {
+  TASK
+  USER
+  COMMENT
+  CATEGORY
+  INVITATION
+}
+
+model User {
+  id             String       @id @default(uuid()) @db.Uuid
+  name           String       @db.VarChar(150)
+  email          String       @unique @db.VarChar(320)
+  passwordHash   String?      @db.Text
+  role           UserRole     @default(EMPLOYEE)
+  status         UserStatus   @default(INVITED)
+  sessionVersion Int          @default(1)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(6)
+  invitations    Invitation[] @relation("InvitationInviter")
+  createdTasks   Task[]       @relation("TaskCreator")
+  assignedTasks  Task[]       @relation("TaskAssignee")
+  comments       Comment[]
+  auditEntries   AuditLog[]   @relation("AuditActor")
+
+  @@index([status])
+}
+
+model Invitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  email       String    @db.VarChar(320)
+  name        String    @db.VarChar(150)
+  tokenHash   String    @unique @db.VarChar(128)
+  expiresAt   DateTime  @db.Timestamptz(6)
+  acceptedAt  DateTime? @db.Timestamptz(6)
+  revokedAt   DateTime? @db.Timestamptz(6)
+  invitedById String    @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  invitedBy   User      @relation("InvitationInviter", fields: [invitedById], references: [id], onDelete: Restrict)
+
+  @@index([email, acceptedAt, revokedAt])
+}
+
+model Task {
+  id             String         @id @default(uuid()) @db.Uuid
+  title          String         @db.VarChar(150)
+  description    String         @db.Text
+  creatorId      String         @db.Uuid
+  assigneeId     String         @db.Uuid
+  status         TaskStatus     @default(TODO)
+  priority       TaskPriority   @default(MEDIUM)
+  dueDate        DateTime?      @db.Date
+  version        Int            @default(1)
+  deletedAt      DateTime?      @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(6)
+  creator        User           @relation("TaskCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  assignee       User           @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  categories     TaskCategory[]
+  comments       Comment[]
+  auditEntries   AuditLog[]
+
+  @@index([assigneeId, status, deletedAt])
+  @@index([creatorId, status, deletedAt])
+  @@index([dueDate, status, deletedAt])
+  @@index([createdAt, id])
+}
+
+model Category {
+  id        String         @id @default(uuid()) @db.Uuid
+  name      String         @db.VarChar(100)
+  createdAt DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(6)
+  tasks     TaskCategory[]
+}
+
+model TaskCategory {
+  taskId     String   @db.Uuid
+  categoryId String   @db.Uuid
+  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@id([taskId, categoryId])
+  @@index([categoryId, taskId])
+}
+
+model Comment {
+  id        String    @id @default(uuid()) @db.Uuid
+  taskId    String    @db.Uuid
+  authorId  String    @db.Uuid
+  content   String    @db.Text
+  editedAt  DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(6)
+  task      Task      @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  author    User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([taskId, createdAt, id])
+}
+
+model AuditLog {
+  id            String          @id @default(uuid()) @db.Uuid
+  entityType    AuditEntityType
+  entityId      String          @db.Uuid
+  action        String          @db.VarChar(100)
+  actorId       String?         @db.Uuid
+  taskId        String?         @db.Uuid
+  before        Json?           @db.JsonB
+  after         Json?           @db.JsonB
+  reason        String?         @db.Text
+  correlationId String?         @db.Uuid
+  createdAt     DateTime        @default(now()) @db.Timestamptz(6)
+  actor         User?           @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  task          Task?           @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([taskId, createdAt])
+  @@index([correlationId])
+}

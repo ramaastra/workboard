@@ -77,6 +77,8 @@ Seven relational models:
 - Type + entity ID is a polymorphic link and cannot have a standard FK to all target tables. Create entries in trusted domain services, transactionally with business changes. `taskId` is a concrete context FK for task timelines; comment records related to a task set it.
 - `actorId` nullable for system/seeding events; do not mutate/delete audit records through standard app APIs. Ensure before/after are allowlisted and redact secrets.
 
+The initial migration uses native PostgreSQL UUIDs with application-generated UUIDv4 values. `User` rows are created when invitations are accepted; pending onboarding is represented by `Invitation`, while `INVITED` remains available in the user status enum for lifecycle compatibility. Email values are stored lowercase and checked in PostgreSQL. Category names keep display casing and use a case-insensitive unique index. The initial seed creates an active admin from environment-supplied credentials and five categories; its audit entries exclude password hashes. PostgreSQL triggers prevent task creator changes and updates or deletes to audit history. The 1–5 category selection rule and other workflow rules remain application transaction responsibilities.
+
 ### Recommended indexes
 
 - User: unique email, `status` as needed for active directory.
