@@ -47,7 +47,7 @@ const choices = {
   status: ["To do", "In progress", "In review", "Done", "Cancelled", "Overdue"],
   priority: ["Low", "Medium", "High"],
   assignee: ["Maya Chen", "Alex Morgan", "Jordan Lee", "Sam Rivera"],
-  category: ["Design", "Development", "Marketing", "Operations", "Bug Fix"],
+  category: [] as string[],
   due: [],
 } as const;
 type Field = keyof typeof choices;
@@ -114,7 +114,9 @@ function validFilters(raw: unknown): Condition[] {
                 field,
               )
             ? /^\d{4}-\d{2}-\d{2}$/.test(item)
-            : (choices[field] as readonly string[]).includes(item)),
+            : field === "category"
+              ? item.trim().length > 0 && item.length <= 100
+              : (choices[field] as readonly string[]).includes(item)),
     );
     if (!values.length) return [];
     seen.add(field);
@@ -295,9 +297,11 @@ export function matches(task: Task, filters: Condition[]) {
 export function TaskControls({
   state,
   setState,
+  categoryChoices,
 }: {
   state: ListState;
   setState: React.Dispatch<React.SetStateAction<ListState>>;
+  categoryChoices: string[];
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filterDraft, setFilterDraft] = useState<Condition[]>([]);
@@ -433,7 +437,7 @@ export function TaskControls({
                 <FilterMultiField
                   id="filter-categories"
                   label="Categories"
-                  choices={[...choices.category]}
+                  choices={categoryChoices}
                   selected={value("category")}
                   onChange={(selected) => setValue("category", selected)}
                 />

@@ -126,29 +126,7 @@ export class TasksController {
   ) {
     return this.tasks.timeline(id, actor);
   }
-  @Get("categories") categories() {
-    return this.tasks.categoriesList();
-  }
   @Get("users") users() {
     return this.tasks.activeUsers();
-  }
-  @Post("categories") createCategory(
-    @CurrentTaskActor() actor: TaskActor,
-    @Body() body: { name: string },
-  ) {
-    return this.tasks.createCategory(actor, body.name);
-  }
-  @Patch("categories/:id") updateCategory(
-    @Param("id") id: string,
-    @CurrentTaskActor() actor: TaskActor,
-    @Body() body: { name: string },
-  ) {
-    return this.tasks.updateCategory(actor, id, body.name);
-  }
-  @Delete("categories/:id") deleteCategory(
-    @Param("id") id: string,
-    @CurrentTaskActor() actor: TaskActor,
-  ) {
-    return this.tasks.deleteCategory(actor, id);
   }
 }

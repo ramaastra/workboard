@@ -619,9 +619,6 @@ export class TasksService {
       ...audit.map((x) => ({ kind: "audit", at: x.createdAt, item: x })),
     ].sort((a, b) => a.at.getTime() - b.at.getTime());
   }
-  async categoriesList() {
-    return this.db.category.findMany({ orderBy: { name: "asc" } });
-  }
   async activeUsers() {
     return this.db.user.findMany({
       where: { status: "ACTIVE" },
@@ -629,74 +626,6 @@ export class TasksService {
       orderBy: { name: "asc" },
     });
   }
-  async createCategory(actor: TaskActor, name: string) {
-    if (actor.role !== "ADMIN") throw new ForbiddenException();
-    if (name.trim().length < 1 || name.length > 100)
-      throw new UnprocessableEntityException("Invalid category name");
-    return this.db.$transaction(async (tx) => {
-      const category = await tx.category.create({
-        data: { name: name.trim() },
-      });
-      await tx.auditLog.create({
-        data: {
-          entityType: AuditEntityType.CATEGORY,
-          entityId: category.id,
-          actorId: actor.id,
-          action: "created",
-          after: { name: category.name },
-        },
-      });
-      return category;
-    });
-  }
-  async updateCategory(actor: TaskActor, id: string, name: string) {
-    if (actor.role !== "ADMIN") throw new ForbiddenException();
-    if (name.trim().length < 1 || name.length > 100)
-      throw new UnprocessableEntityException("Invalid category name");
-    return this.db.$transaction(async (tx) => {
-      const before = await tx.category.findUnique({ where: { id } });
-      if (!before) throw new NotFoundException();
-      const category = await tx.category.update({
-        where: { id },
-        data: { name: name.trim() },
-      });
-      await tx.auditLog.create({
-        data: {
-          entityType: AuditEntityType.CATEGORY,
-          entityId: id,
-          actorId: actor.id,
-          action: "updated",
-          before: { name: before.name },
-          after: { name: category.name },
-        },
-      });
-      return category;
-    });
-  }
-  async deleteCategory(actor: TaskActor, id: string) {
-    if (actor.role !== "ADMIN") throw new ForbiddenException();
-    return this.db.$transaction(async (tx) => {
-      const before = await tx.category.findUnique({
-        where: { id },
-        include: { _count: { select: { tasks: true } } },
-      });
-      if (!before) throw new NotFoundException();
-      if (before._count.tasks)
-        throw new ConflictException("Category is in use");
-      await tx.auditLog.create({
-        data: {
-          entityType: AuditEntityType.CATEGORY,
-          entityId: id,
-          actorId: actor.id,
-          action: "deleted",
-          before: { name: before.name },
-        },
-      });
-      await tx.category.delete({ where: { id } });
-      return { id };
-    });
-  }
-
   private snapshot(task: {
     id: string;
     title: string;

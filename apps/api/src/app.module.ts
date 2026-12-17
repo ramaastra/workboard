@@ -8,6 +8,7 @@ import { PrismaService } from "./prisma.service";
 import { AuthGuard } from "./auth";
 import { EventsModule } from "./events/events.module";
 import { EmployeesModule } from "./employees/employees.module";
+import { CategoriesModule } from "./categories/categories.module";
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error("JWT_SECRET must be configured with at least 32 characters");
 }
@@ -19,6 +20,7 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     TasksModule,
     EventsModule,
     EmployeesModule,
+    CategoriesModule,
   ],
   controllers: [HealthController, AuthController],
   providers: [PrismaService, AuthGuard],
