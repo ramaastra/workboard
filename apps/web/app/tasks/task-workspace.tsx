@@ -3,19 +3,22 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   Check,
   ChevronRight,
   Menu,
   Pencil,
   Plus,
+  Trash2,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { BackLink } from "@/components/ui/back-link";
+import { toast } from "sonner";
 import {
   Button,
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -74,6 +77,48 @@ type ApiTimelineEntry = {
     reason?: string | null;
   };
 };
+const workflowConfirmations = {
+  submit: {
+    title: "Submit for review?",
+    confirm: "Submit for review",
+    nextStatus: "In review",
+    reasonRequired: false,
+  },
+  approve: {
+    title: "Approve task?",
+    confirm: "Approve task",
+    nextStatus: "Done",
+    reasonRequired: false,
+  },
+  reject: {
+    title: "Reject task?",
+    confirm: "Reject task",
+    nextStatus: "In progress",
+    reasonRequired: true,
+  },
+  reopen: {
+    title: "Reopen task?",
+    confirm: "Reopen task",
+    nextStatus: "In progress",
+    reasonRequired: true,
+  },
+  cancel: {
+    title: "Cancel task?",
+    confirm: "Cancel task",
+    nextStatus: "Cancelled",
+    reasonRequired: true,
+  },
+} as const;
+type WorkflowConfirmation = keyof typeof workflowConfirmations;
+
+async function apiErrorMessage(response: Response, fallback: string) {
+  const problem = await response.json().catch(() => null);
+  if (typeof problem?.message === "string") return problem.message;
+  if (Array.isArray(problem?.message)) return problem.message.join(" ");
+  if (typeof problem?.detail === "string") return problem.detail;
+  return fallback;
+}
+
 const blank: Task = {
   id: 0,
   title: "",
@@ -99,6 +144,23 @@ function StatusBadge({ value }: { value: string }) {
     Cancelled: "cancelled",
   };
   return <Badge variant={variants[value] || "outline"}>{value}</Badge>;
+}
+
+function taskDraftHasChanges(draft: Task, original: Task | null) {
+  if (!original || draft.id !== original.id) return true;
+  const draftCategories = [...draft.categories].sort();
+  const originalCategories = [...original.categories].sort();
+  return (
+    draft.title.trim() !== original.title ||
+    draft.description !== original.description ||
+    draft.assignee !== original.assignee ||
+    draft.priority !== original.priority ||
+    draft.due !== original.due ||
+    draftCategories.length !== originalCategories.length ||
+    draftCategories.some(
+      (category, index) => category !== originalCategories[index],
+    )
+  );
 }
 
 export default function TaskWorkspace() {
@@ -128,12 +190,25 @@ export default function TaskWorkspace() {
   const [timeline, setTimeline] = useState<ApiTimelineEntry[]>([]);
   const [routeLoading, setRouteLoading] = useState(false);
   const [reason, setReason] = useState("");
-  const [action, setAction] = useState("");
+  const [action, setAction] = useState<WorkflowConfirmation | "">("");
+  const [workflowPending, setWorkflowPending] = useState(false);
+  const [workflowError, setWorkflowError] = useState("");
+  const workflowPendingRef = useRef(false);
+  const [savingTask, setSavingTask] = useState(false);
+  const savingTaskRef = useRef(false);
+  const [postingComment, setPostingComment] = useState(false);
+  const postingCommentRef = useRef(false);
+  const [deletingTask, setDeletingTask] = useState(false);
+  const deletingTaskRef = useRef(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const loggingOutRef = useRef(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
   const firstNavRef = useRef<HTMLButtonElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const previousMenuRef = useRef(false);
+  const workflowTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const workflowHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   function currentTaskListUrl() {
     if (pathname !== "/tasks") return getTaskListReturnUrl();
@@ -170,6 +245,7 @@ export default function TaskWorkspace() {
     created: t.createdAt.slice(0, 10),
     version: t.version,
   });
+  const hasDraftChanges = draft ? taskDraftHasChanges(draft, selected) : false;
   async function refreshTasks() {
     const r = await fetch("/api/tasks");
     if (r.status === 401) {
@@ -307,7 +383,9 @@ export default function TaskWorkspace() {
   }
 
   async function save() {
-    if (!draft) return;
+    if (!draft || (draft.id && !hasDraftChanges) || savingTaskRef.current)
+      return;
+    const updating = Boolean(draft.id);
     const assignee = users.find((u) => u.name === draft.assignee);
     const categoryIds = draft.categories
       .map((n) => categories.find((c) => c.name === n)?.id)
@@ -331,6 +409,8 @@ export default function TaskWorkspace() {
       dueDate: draft.due || null,
       ...(draft.id ? { version: draft.version } : {}),
     };
+    savingTaskRef.current = true;
+    setSavingTask(true);
     try {
       const r = await fetch(
         draft.id ? `/api/tasks/${draft.id}` : "/api/tasks",
@@ -341,24 +421,48 @@ export default function TaskWorkspace() {
         },
       );
       if (r.status === 401) {
-        location.assign("/login");
+        toast.error("Your session expired. Please sign in again.", {
+          id: "task-save-session-expired",
+          duration: 6500,
+        });
+        router.replace("/login");
         return;
       }
       if (r.status === 409) {
-        setError("This task changed elsewhere. Reload it before saving again.");
-        await refreshTasks();
+        const message =
+          "This task changed elsewhere. Reload it before saving again.";
+        setError(message);
+        toast.error(message, {
+          id: `task-${draft.id}-save-conflict`,
+          duration: 6500,
+        });
+        await refreshTasks().catch(() => undefined);
         return;
       }
       if (!r.ok)
-        throw new Error((await r.json()).message ?? "Unable to save task");
+        throw new Error(await apiErrorMessage(r, "Unable to save task"));
       const saved: ApiTask = await r.json();
-      await refreshTasks();
+      toast.success(updating ? "Task updated." : "Task created.", {
+        id: `task-${saved.id}-${updating ? "updated" : "created"}`,
+        duration: 3500,
+      });
+      await refreshTasks().catch(() =>
+        setError("Task saved, but the task list could not be refreshed."),
+      );
       if (selected && selected.id === draft.id) setSelected(displayTask(saved));
       setErrors(false);
       setError("");
       router.push(`/tasks/${saved.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to save task");
+      const message = e instanceof Error ? e.message : "Unable to save task";
+      setError(message);
+      toast.error(message, {
+        id: `task-${draft.id || "new"}-save-error`,
+        duration: 6500,
+      });
+    } finally {
+      savingTaskRef.current = false;
+      setSavingTask(false);
     }
   }
 
@@ -380,19 +484,34 @@ export default function TaskWorkspace() {
   function closeAction() {
     setAction("");
     setReason("");
+    setWorkflowError("");
+    const trigger = workflowTriggerRef.current;
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus();
+      else workflowHeadingRef.current?.focus();
+    });
   }
 
-  async function transition(actionName: string, reasonText?: string) {
+  function requestTransition(
+    event: React.MouseEvent<HTMLButtonElement>,
+    nextAction: WorkflowConfirmation,
+  ) {
+    workflowTriggerRef.current = event.currentTarget;
+    setWorkflowError("");
+    setReason("");
+    setAction(nextAction);
+  }
+
+  async function transition(
+    actionKey: WorkflowConfirmation | "start",
+    reasonText?: string,
+  ) {
     if (!selected) return;
-    const route: Record<string, string> = {
-      "In progress": selected.status === "To do" ? "start" : "reopen",
-      "In review": "submit",
-      Done: "approve",
-      Reject: "reject",
-      Reopen: "reopen",
-      Cancel: "cancel",
-    };
-    const actionKey = route[actionName] ?? actionName.toLowerCase();
+    if (workflowPendingRef.current) return;
+    workflowPendingRef.current = true;
+    setWorkflowPending(true);
+    setWorkflowError("");
+    setError("");
     try {
       const r = await fetch(`/api/tasks/${selected.id}/${actionKey}`, {
         method: "POST",
@@ -403,68 +522,193 @@ export default function TaskWorkspace() {
         }),
       });
       if (r.status === 409) {
-        setError("This task changed elsewhere. Reloading current task.");
-        await refreshTasks();
-        const fresh = await fetch(`/api/tasks/${selected.id}`);
-        if (fresh.ok) setSelected(displayTask(await fresh.json()));
+        const message =
+          "This task changed elsewhere. The latest status has been reloaded; review it before trying again.";
+        toast.error(message, {
+          id: `task-${selected.id}-workflow-conflict`,
+          duration: 6500,
+        });
+        if (actionKey === "start") setError(message);
+        else setWorkflowError(message);
+        await refreshTasks().catch(() => undefined);
+        try {
+          const fresh = await fetch(`/api/tasks/${selected.id}`);
+          if (fresh.ok) setSelected(displayTask(await fresh.json()));
+        } catch {
+          /* Keep the conflict dialog open if reloading the task also fails. */
+        }
         return;
       }
       if (r.status === 401) {
-        location.assign("/login");
+        toast.error("Your session expired. Please sign in again.", {
+          id: `task-${selected.id}-workflow-session-expired`,
+          duration: 6500,
+        });
+        router.replace("/login");
         return;
       }
       if (!r.ok)
-        throw new Error((await r.json()).message ?? "Unable to update task");
+        throw new Error(await apiErrorMessage(r, "Unable to update task"));
       const updated: ApiTask = await r.json();
+      const successMessages: Record<WorkflowConfirmation | "start", string> = {
+        start: "Task started.",
+        submit: "Task submitted for review.",
+        approve: "Task approved.",
+        reject: "Changes requested.",
+        reopen: "Task reopened.",
+        cancel: "Task cancelled.",
+      };
+      toast.success(successMessages[actionKey], {
+        id: `task-${selected.id}-${actionKey}`,
+        duration: 3500,
+      });
       setSelected(displayTask(updated));
-      await refreshTasks();
-      closeAction();
+      if (actionKey !== "start") closeAction();
+      await refreshTasks().catch(() =>
+        setError("Task updated, but the task list could not be refreshed."),
+      );
+      try {
+        const timelineResponse = await fetch(
+          `/api/tasks/${selected.id}/timeline`,
+        );
+        if (timelineResponse.ok) setTimeline(await timelineResponse.json());
+      } catch {
+        /* The workflow action succeeded; timeline refresh is a background read. */
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to update task");
+      const message = e instanceof Error ? e.message : "Unable to update task";
+      toast.error(message, {
+        id: `task-${selected.id}-${actionKey}-error`,
+        duration: 6500,
+      });
+      if (actionKey === "start") setError(message);
+      else setWorkflowError(message);
+    } finally {
+      workflowPendingRef.current = false;
+      setWorkflowPending(false);
     }
   }
   async function addComment(event: React.FormEvent) {
     event.preventDefault();
-    if (!selected || !comment.trim()) return;
+    if (!selected || !comment.trim() || postingCommentRef.current) return;
+    postingCommentRef.current = true;
+    setPostingComment(true);
     try {
       const r = await fetch(`/api/tasks/${selected.id}/comments`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content: comment }),
       });
+      if (r.status === 401) {
+        toast.error("Your session expired. Please sign in again.", {
+          id: `task-${selected.id}-comment-session-expired`,
+          duration: 6500,
+        });
+        router.replace("/login");
+        return;
+      }
       if (!r.ok)
-        throw new Error((await r.json()).message ?? "Unable to post comment");
+        throw new Error(await apiErrorMessage(r, "Unable to post comment"));
+      const created: { id: string } = await r.json();
+      toast.success("Comment posted.", {
+        id: `comment-${created.id}-created`,
+        duration: 3500,
+      });
       setComment("");
-      const tr = await fetch(`/api/tasks/${selected.id}/timeline`);
-      if (tr.ok) setTimeline(await tr.json());
+      try {
+        const tr = await fetch(`/api/tasks/${selected.id}/timeline`);
+        if (tr.ok) setTimeline(await tr.json());
+      } catch {
+        /* The comment was posted; timeline refresh is a background read. */
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to post comment");
+      const message = e instanceof Error ? e.message : "Unable to post comment";
+      setError(message);
+      toast.error(message, {
+        id: `task-${selected.id}-comment-error`,
+        duration: 6500,
+      });
+    } finally {
+      postingCommentRef.current = false;
+      setPostingComment(false);
     }
   }
   async function removeTask() {
-    if (!selected) return;
+    if (!selected || deletingTaskRef.current) return;
+    deletingTaskRef.current = true;
+    setDeletingTask(true);
     try {
       const r = await fetch(`/api/tasks/${selected.id}`, {
         method: "DELETE",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ version: selected.version }),
       });
-      if (r.status === 409) {
-        setError("Task changed. Reloading list.");
-        await refreshTasks();
+      if (r.status === 401) {
+        toast.error("Your session expired. Please sign in again.", {
+          id: `task-${selected.id}-delete-session-expired`,
+          duration: 6500,
+        });
+        router.replace("/login");
         return;
       }
-      if (!r.ok) throw new Error("Unable to delete task");
-      await refreshTasks();
+      if (r.status === 409) {
+        const message = "Task changed elsewhere. Reload it before deleting.";
+        setError(message);
+        toast.error(message, {
+          id: `task-${selected.id}-delete-conflict`,
+          duration: 6500,
+        });
+        await refreshTasks().catch(() => undefined);
+        return;
+      }
+      if (!r.ok)
+        throw new Error(await apiErrorMessage(r, "Unable to delete task"));
+      toast.success("Task deleted.", {
+        id: `task-${selected.id}-deleted`,
+        duration: 3500,
+      });
+      await refreshTasks().catch(() =>
+        setError("Task deleted, but the task list could not be refreshed."),
+      );
       router.push(getTaskListReturnUrl());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to delete task");
+      const message = e instanceof Error ? e.message : "Unable to delete task";
+      setError(message);
+      toast.error(message, {
+        id: `task-${selected.id}-delete-error`,
+        duration: 6500,
+      });
+    } finally {
+      deletingTaskRef.current = false;
+      setDeletingTask(false);
     }
   }
   async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    location.assign("/login");
+    if (loggingOutRef.current) return;
+    loggingOutRef.current = true;
+    setLoggingOut(true);
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok)
+        throw new Error(await apiErrorMessage(response, "Unable to sign out"));
+      toast.success("Signed out.", {
+        id: `user-${currentUser?.id ?? "session"}-signed-out`,
+        duration: 3500,
+      });
+      router.replace("/login");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unable to sign out";
+      toast.error(message, {
+        id: "logout-error",
+        duration: 6500,
+      });
+    } finally {
+      loggingOutRef.current = false;
+      setLoggingOut(false);
+    }
   }
+
+  const confirmation = action ? workflowConfirmations[action] : null;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -561,9 +805,10 @@ export default function TaskWorkspace() {
             className="ml-auto"
             variant="ghost"
             size="sm"
+            disabled={loggingOut}
             onClick={logout}
           >
-            Log out
+            {loggingOut ? "Signing out…" : "Log out"}
           </Button>
         </div>
       </aside>
@@ -625,13 +870,13 @@ export default function TaskWorkspace() {
           </div>
         ) : draft ? (
           <section className="mx-auto max-w-[1500px] px-5 py-7 md:px-10 md:py-10">
-            <div className="mb-5 flex items-center gap-4 border-b border-border pb-4">
+            <BackLink onClick={closeDraft}>
+              {isEditRoute ? "Back to task details" : "Back to tasks"}
+            </BackLink>
+            <div className="mb-5 border-b border-border pb-4">
               <h1 className="text-page-title font-semibold">
                 {draft.id ? "Edit task" : "Create task"}
               </h1>
-              <Button variant="ghost" onClick={closeDraft}>
-                Cancel
-              </Button>
             </div>
             {draft && (
               <form
@@ -799,11 +1044,23 @@ export default function TaskWorkspace() {
                   />
                 </FormField>
                 <div className="mt-1 flex justify-end gap-2 border-t border-border pt-3 min-[521px]:col-span-2">
-                  <Button type="button" onClick={closeDraft}>
+                  <Button
+                    type="button"
+                    onClick={closeDraft}
+                    disabled={savingTask}
+                  >
                     Cancel
                   </Button>
-                  <Button type="submit" variant="primary">
-                    {draft.id ? "Save changes" : "Create task"}
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={savingTask || (!!draft.id && !hasDraftChanges)}
+                  >
+                    {savingTask
+                      ? "Saving…"
+                      : draft.id
+                        ? "Save changes"
+                        : "Create task"}
                   </Button>
                 </div>
               </form>
@@ -811,19 +1068,11 @@ export default function TaskWorkspace() {
           </section>
         ) : selected ? (
           <div className="mx-auto max-w-[1500px] px-5 py-7 md:px-10 md:py-10">
-            <Button
-              variant="link"
-              className="mb-7 gap-2 text-primary-hover"
-              onClick={() => router.push(getTaskListReturnUrl())}
-            >
-              <ArrowLeft className="size-4" aria-hidden="true" />
+            <BackLink onClick={() => router.push(getTaskListReturnUrl())}>
               Back to tasks
-            </Button>
-            <div className="flex items-start justify-between gap-5">
-              <div className="min-w-0">
-                <div className="mb-2 text-[11px] font-bold tracking-[0.08em] text-muted-foreground">
-                  TASK #{selected.id}
-                </div>
+            </BackLink>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
+              <div className="min-w-0 flex-1">
                 <h1 className="break-words text-page-title font-semibold tracking-[-0.035em]">
                   {selected.title}
                 </h1>
@@ -842,23 +1091,26 @@ export default function TaskWorkspace() {
                   </Badge>
                 </div>
               </div>
-              <Button
-                variant="outline"
-                className="shrink-0"
-                onClick={() => {
-                  router.push(`/tasks/${selected.id}/edit`);
-                }}
-              >
-                <Pencil className="size-4" aria-hidden="true" />
-                Edit task
-              </Button>
-              <Button
-                variant="outline"
-                className="shrink-0 text-destructive"
-                onClick={() => setDeleteOpen(true)}
-              >
-                Delete task
-              </Button>
+              <div className="flex flex-wrap items-center justify-start gap-2 sm:shrink-0 sm:justify-end">
+                <Button
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => {
+                    router.push(`/tasks/${selected.id}/edit`);
+                  }}
+                >
+                  <Pencil className="size-4" aria-hidden="true" />
+                  Edit task
+                </Button>
+                <Button
+                  variant="outline"
+                  className="shrink-0 border-destructive/30 text-destructive hover:border-destructive/50 hover:bg-destructive/5"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                  Delete task
+                </Button>
+              </div>
             </div>
             <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(230px,0.9fr)]">
               <section className="min-w-0">
@@ -933,7 +1185,8 @@ export default function TaskWorkspace() {
                     </label>
                     <Textarea
                       id="comment"
-                      className="min-h-24"
+                      className="min-h-[88px]"
+                      autoResize
                       placeholder="Write a comment…"
                       value={comment}
                       onChange={(event) => setComment(event.target.value)}
@@ -941,15 +1194,21 @@ export default function TaskWorkspace() {
                     <Button
                       variant="primary"
                       type="submit"
-                      disabled={!comment.trim()}
+                      disabled={!comment.trim() || postingComment}
                     >
-                      Post comment
+                      {postingComment ? "Posting…" : "Post comment"}
                     </Button>
                   </form>
                 )}
               </section>
               <aside className="row-start-1 border-b border-border pb-6 lg:row-auto lg:border-b-0 lg:border-l lg:pb-0 lg:pl-6">
-                <h2 className="text-section-title font-semibold">Details</h2>
+                <h2
+                  ref={workflowHeadingRef}
+                  tabIndex={-1}
+                  className="text-section-title font-semibold outline-none"
+                >
+                  Details
+                </h2>
                 <dl className="mt-4 grid grid-cols-[minmax(90px,0.8fr)_minmax(0,1.2fr)] gap-x-3 gap-y-4 text-sm">
                   <dt className="text-muted-foreground">Assignee</dt>
                   <dd className="flex min-w-0 items-center gap-2 font-medium">
@@ -986,67 +1245,87 @@ export default function TaskWorkspace() {
                     {selected.due || "No due date"}
                   </dd>
                 </dl>
-                <div className="mt-6 grid gap-2">
-                  {selected.status === "To do" &&
-                    selected.assigneeId === currentUser?.id && (
-                      <Button
-                        variant="primary"
-                        className="w-full"
-                        onClick={() => transition("In progress")}
-                      >
-                        Start task
-                      </Button>
-                    )}
-                  {selected.status === "In progress" &&
-                    selected.assigneeId === currentUser?.id && (
-                      <Button
-                        variant="primary"
-                        className="w-full"
-                        onClick={() => transition("In review")}
-                      >
-                        Submit for review
-                      </Button>
-                    )}
-                  {selected.status === "In review" &&
-                    (selected.creator === currentUser?.name ||
-                      currentUser?.role === "ADMIN") && (
-                      <>
+                <div className="mt-6">
+                  <div className="grid gap-2">
+                    {selected.status === "To do" &&
+                      selected.assigneeId === currentUser?.id && (
                         <Button
                           variant="primary"
                           className="w-full"
-                          onClick={() => transition("Done")}
+                          disabled={workflowPending}
+                          onClick={() => transition("start")}
+                        >
+                          Start task
+                        </Button>
+                      )}
+                    {selected.status === "In progress" &&
+                      selected.assigneeId === currentUser?.id && (
+                        <Button
+                          variant="primary"
+                          className="w-full"
+                          disabled={workflowPending}
+                          onClick={(event) =>
+                            requestTransition(event, "submit")
+                          }
+                        >
+                          Submit for review
+                        </Button>
+                      )}
+                    {selected.status === "In review" &&
+                      (selected.creator === currentUser?.name ||
+                        currentUser?.role === "ADMIN") && (
+                        <Button
+                          variant="primary"
+                          className="w-full"
+                          disabled={workflowPending}
+                          onClick={(event) =>
+                            requestTransition(event, "approve")
+                          }
                         >
                           Approve task
                         </Button>
+                      )}
+                    {selected.status === "Done" &&
+                      (selected.creator === currentUser?.name ||
+                        currentUser?.role === "ADMIN") && (
                         <Button
                           variant="outline"
                           className="w-full"
-                          onClick={() => setAction("Reject")}
+                          disabled={workflowPending}
+                          onClick={(event) =>
+                            requestTransition(event, "reopen")
+                          }
                         >
-                          Request changes
+                          Reopen task
                         </Button>
-                      </>
+                      )}
+                  </div>
+                  {!["Done", "Cancelled"].includes(selected.status) &&
+                    (selected.creator === currentUser?.name ||
+                      currentUser?.role === "ADMIN") && (
+                      <div className="mt-2 flex justify-center">
+                        <Button
+                          variant="link"
+                          className="justify-center px-0 text-destructive hover:text-destructive-hover"
+                          disabled={workflowPending}
+                          onClick={(event) =>
+                            requestTransition(event, "cancel")
+                          }
+                        >
+                          Cancel task
+                        </Button>
+                      </div>
                     )}
-                  {selected.status === "Done" &&
+                  {selected.status === "In review" &&
                     (selected.creator === currentUser?.name ||
                       currentUser?.role === "ADMIN") && (
                       <Button
                         variant="outline"
                         className="w-full"
-                        onClick={() => setAction("Reopen")}
+                        disabled={workflowPending}
+                        onClick={(event) => requestTransition(event, "reject")}
                       >
-                        Reopen task
-                      </Button>
-                    )}
-                  {!["Done", "Cancelled"].includes(selected.status) &&
-                    (selected.creator === currentUser?.name ||
-                      currentUser?.role === "ADMIN") && (
-                      <Button
-                        variant="link"
-                        className="justify-start px-0 text-destructive hover:text-destructive-hover"
-                        onClick={() => setAction("Cancel")}
-                      >
-                        Cancel task
+                        Request changes
                       </Button>
                     )}
                 </div>
@@ -1095,7 +1374,12 @@ export default function TaskWorkspace() {
         )}
       </main>
 
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+      <Dialog
+        open={deleteOpen}
+        onOpenChange={(open) => {
+          if (!open && !deletingTask) setDeleteOpen(false);
+        }}
+      >
         <DialogContent className="sm:max-w-[440px]">
           <DialogHeader>
             <DialogTitle>Delete task?</DialogTitle>
@@ -1104,11 +1388,22 @@ export default function TaskWorkspace() {
             This task will be hidden from the task list.
           </p>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deletingTask}
+              onClick={() => setDeleteOpen(false)}
+            >
               Cancel
             </Button>
-            <Button variant="primary" onClick={removeTask}>
-              Delete task
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletingTask}
+              aria-busy={deletingTask}
+              onClick={removeTask}
+            >
+              {deletingTask ? "Deleting…" : "Delete task"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1116,50 +1411,85 @@ export default function TaskWorkspace() {
       <Dialog
         open={!!action}
         onOpenChange={(open) => {
-          if (!open) closeAction();
+          if (!open && !workflowPending) closeAction();
         }}
       >
         <DialogContent className="sm:max-w-[440px]">
-          <DialogHeader>
-            <DialogTitle>{action} task</DialogTitle>
-          </DialogHeader>
-          <FormField
-            id="action-reason"
-            label="Reason"
-            required
-            description="At least 5 characters"
-          >
-            <Textarea
-              id="action-reason"
-              autoFocus
-              value={reason}
-              minLength={5}
-              aria-required="true"
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="Add the reason"
-            />
-          </FormField>
-          <DialogFooter>
-            <Button type="button" onClick={closeAction}>
-              Go back
-            </Button>
-            <Button
-              variant="primary"
-              disabled={reason.trim().length < 5}
-              onClick={() =>
+          {confirmation && (
+            <form
+              className="grid gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!action) return;
                 transition(
-                  action === "Reject"
-                    ? "Reject"
-                    : action === "Cancel"
-                      ? "Cancel"
-                      : "Reopen",
-                  reason,
-                )
-              }
+                  action,
+                  confirmation.reasonRequired ? reason : undefined,
+                );
+              }}
             >
-              {action} task
-            </Button>
-          </DialogFooter>
+              <DialogHeader>
+                <DialogTitle>{confirmation.title}</DialogTitle>
+              </DialogHeader>
+              <DialogDescription className="text-sm text-muted-foreground">
+                This will move the task to{" "}
+                <strong>{confirmation.nextStatus}</strong>.
+              </DialogDescription>
+              {confirmation.reasonRequired && (
+                <FormField
+                  id="action-reason"
+                  label="Reason"
+                  required
+                  description="Enter 5–1000 characters."
+                  error={
+                    reason.trim().length > 1000
+                      ? "Reason must be no more than 1000 characters."
+                      : undefined
+                  }
+                >
+                  <Textarea
+                    id="action-reason"
+                    autoFocus
+                    value={reason}
+                    minLength={5}
+                    maxLength={1000}
+                    aria-required="true"
+                    aria-invalid={
+                      reason.trim().length > 0 && reason.trim().length < 5
+                    }
+                    onChange={(event) => setReason(event.target.value)}
+                    placeholder="Add the reason"
+                  />
+                </FormField>
+              )}
+              {workflowError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {workflowError}
+                </p>
+              )}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={workflowPending}
+                  onClick={closeAction}
+                >
+                  Go back
+                </Button>
+                <Button
+                  type="submit"
+                  variant={action === "cancel" ? "destructive" : "primary"}
+                  disabled={
+                    workflowPending ||
+                    (confirmation.reasonRequired &&
+                      (reason.trim().length < 5 || reason.trim().length > 1000))
+                  }
+                  aria-busy={workflowPending}
+                >
+                  {workflowPending ? "Working…" : confirmation.confirm}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
     </div>

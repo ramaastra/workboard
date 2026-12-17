@@ -1,11 +1,17 @@
 "use client";
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Button, Input } from "@/components/ui/controls";
 export default function Login() {
+  const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     const data = Object.fromEntries(new FormData(e.currentTarget));
@@ -16,19 +22,31 @@ export default function Login() {
         body: JSON.stringify(data),
       });
       if (res.status === 401) {
-        setError("Email or password is incorrect.");
+        const message = "Email or password is incorrect.";
+        setError(message);
+        toast.error(message, { id: "login-invalid", duration: 6500 });
         return;
       }
       if (!res.ok) {
-        setError("Workboard could not sign you in. Please try again shortly.");
+        const message =
+          "Workboard could not sign you in. Please try again shortly.";
+        setError(message);
+        toast.error(message, { id: "login-error", duration: 6500 });
         return;
       }
-      location.assign("/");
+      const user: { id: string } = await res.json();
+      toast.success("Signed in.", {
+        id: `user-${user.id}-signed-in`,
+        duration: 3500,
+      });
+      router.replace("/tasks");
     } catch {
-      setError(
-        "Workboard could not be reached. Check your connection and try again.",
-      );
+      const message =
+        "Workboard could not be reached. Check your connection and try again.";
+      setError(message);
+      toast.error(message, { id: "login-network-error", duration: 6500 });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
