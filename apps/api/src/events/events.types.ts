@@ -101,7 +101,7 @@ function validCount(value: unknown) {
   );
 }
 
-function validFilterNames(value: unknown) {
+function validFilterNames(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
     value.length <= filters.length &&

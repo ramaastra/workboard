@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AuditEntityType, PrismaClient } from "@prisma/client";
+import { EventsService } from "../events/events.service";
 import { TasksService } from "./tasks.service";
 
 const taskId = "4fc1f843-36c3-4f1e-9aa8-802423d08ed1";
@@ -60,7 +61,10 @@ test("task creation followed by a comment appears once per operation", async () 
     $transaction: async (queries: Promise<unknown>[]) => Promise.all(queries),
   } as unknown as PrismaClient;
 
-  const service = new TasksService(db);
+  const events = {
+    captureBackend: async () => true,
+  } as unknown as EventsService;
+  const service = new TasksService(db, events);
   const timeline = await service.timeline(taskId, {
     id: actorId,
     role: "EMPLOYEE",

@@ -49,6 +49,28 @@ test("event metadata is event-specific, bounded, and rejects unknown fields", ()
       }),
     ),
   );
+  const search = validateFrontendEventBody(
+    frontendEvent({
+      eventName: "task.searched",
+      entityType: undefined,
+      entityId: undefined,
+      metadata: {
+        searchLength: 2,
+        matchedCount: 3,
+        activeFilters: ["status"],
+        selectedView: "ALL_TASKS",
+      },
+    }),
+  );
+  assert.equal(search.metadata.matchedCount, 3);
+  const filtered = validateFrontendEventBody({
+    ...frontendEvent(),
+    eventName: "task.filtered",
+    entityType: undefined,
+    entityId: undefined,
+    metadata: { activeFilters: ["status"], filterCount: 1, matchedCount: 3 },
+  });
+  assert.equal(filtered.metadata.matchedCount, 3);
 });
 
 test("frontend ingestion input derives actor identity from the authenticated actor", () => {
@@ -59,11 +81,15 @@ test("frontend ingestion input derives actor identity from the authenticated act
 
 test("duplicate event IDs are idempotent and storage failures are best effort", async () => {
   const ids = new Set<string>();
+  const emptyPage = {
+    data: [],
+    meta: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 },
+  };
   const store = {
     insertOnce: async (event: { eventId: string }) => {
       ids.add(event.eventId);
     },
-    list: async () => ({ data: [], meta: {} }),
+    list: async () => emptyPage,
   };
   const service = new EventsService(store);
   const event = {
@@ -86,7 +112,7 @@ test("duplicate event IDs are idempotent and storage failures are best effort", 
     insertOnce: async () => {
       throw new Error("database unavailable");
     },
-    list: async () => ({ data: [], meta: {} }),
+    list: async () => emptyPage,
   });
   assert.equal(await unavailable.capture(event), false);
 });

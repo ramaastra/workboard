@@ -100,6 +100,15 @@ function isTaskMatch(
   return matchesView && matchesSearch && matches(task, filters);
 }
 
+export function countMatchingTasks(
+  tasks: Task[],
+  state: Pick<ListState, "search" | "filters" | "view">,
+) {
+  return tasks.filter((task) =>
+    isTaskMatch(task, state.search, state.filters, state.view),
+  ).length;
+}
+
 const columnHelper = createColumnHelper<typeof taskTableFeatures, Task>();
 function createTaskColumns(onOpenTask: (task: Task) => void) {
   return columnHelper.columns([

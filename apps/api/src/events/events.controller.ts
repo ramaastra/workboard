@@ -2,10 +2,12 @@ import {
   Body,
   Controller,
   Get,
+  HttpException,
+  HttpStatus,
+  Inject,
   Post,
   Query,
   ServiceUnavailableException,
-  TooManyRequestsException,
   UseGuards,
 } from "@nestjs/common";
 import { Actor, AuthGuard, CurrentActor } from "../auth";
@@ -24,7 +26,7 @@ export class EventsController {
     { start: number; count: number }
   >();
 
-  constructor(private readonly events: EventsService) {}
+  constructor(@Inject(EventsService) private readonly events: EventsService) {}
 
   @Post()
   async ingest(@CurrentActor() actor: Actor, @Body() rawBody: unknown) {
@@ -37,11 +39,17 @@ export class EventsController {
           if (now - value.start >= 60_000) this.rateWindows.delete(key);
       }
       if (this.rateWindows.size >= 10_000)
-        throw new TooManyRequestsException("Event rate limit is busy");
+        throw new HttpException(
+          "Event rate limit is busy",
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
       this.rateWindows.set(actor.id, rate);
     }
     if (rate.count >= 60)
-      throw new TooManyRequestsException("Event rate limit exceeded");
+      throw new HttpException(
+        "Event rate limit exceeded",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     rate.count += 1;
     const input = createFrontendEventInput(actor.id, rawBody);
     const persisted = await this.events.capture(input);
