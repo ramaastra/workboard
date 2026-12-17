@@ -20,6 +20,8 @@ async function proxy(
     (route === "auth/login" && req.method === "POST") ||
     (route === "auth/me" && req.method === "GET") ||
     (route === "auth/logout" && req.method === "POST") ||
+    (/^employees(?:\/[0-9a-f-]+)?$/i.test(route) && req.method === "GET") ||
+    (route === "employees" && req.method === "POST") ||
     (allowed.test(route) &&
       ["GET", "POST", "PATCH", "DELETE"].includes(req.method));
   if (!supported)

@@ -13,16 +13,16 @@ The application is called **Workboard**. Use ordinary product-facing copy.
 - **EMPLOYEE**: sees tasks they created or are currently assigned to; creates and assigns tasks; starts/submits their assigned work; reviews tasks they created; comments on accessible tasks.
 - **ADMIN**: can view and manage all tasks, approve/reject work, manage employees/invitations/categories, perform bulk handovers, and browse application events.
 - Every authorization decision is enforced by the NestJS API. Filtering on the client is never an access-control boundary.
-- New employees can only join through admin-issued invitations. Public self-sign-up is disabled. Admin accounts originate from a local seed/setup process, not a public endpoint.
+- Current registration MVP: an administrator creates an active employee account and assigns an initial password. Public self-sign-up is disabled. Admin accounts originate from a local seed/setup process, not a public endpoint. Email invitations with employee-set passwords are a future improvement.
 
 ### Employee lifecycle
 
-`INVITED` → `ACTIVE` → `INACTIVE` (an admin may reactivate an inactive employee). An invited employee has no usable login until they accept an invitation and set a password. An inactive employee cannot authenticate or use existing tokens. Historical attribution is preserved.
+The current MVP creates employees directly in `ACTIVE` status. Email invitations and employee-set passwords are a future improvement. An inactive employee cannot authenticate or use existing tokens. Historical attribution is preserved.
 
-- Admin issues an invitation by employee name and work email. Send a single-use, cryptographically random token link via SMTP, expiring in 24 hours. Store only its hash.
-- Employees set their own passwords when accepting invitations; passwords are never emailed.
+- Administrator registration accepts employee name, work email, and an initial password; the API always assigns the `EMPLOYEE` role and stores an Argon2id hash.
+- Email invitations, employee-set passwords, and invitation management are future improvements; passwords are never emailed.
 - Active users can change their own passwords, subject to current-password verification; this invalidates prior sessions.
-- Admin can resend/revoke pending invitations, deactivate/reactivate employees, and view all account statuses.
+- Future improvement: admin can resend/revoke pending invitations and deactivate/reactivate employees.
 - Authenticated employees can search an employee directory by name or work email; only active accounts can be selected as assignees.
 - Do not include personal phone numbers, home addresses, or other unrelated data in the directory.
 
@@ -99,7 +99,7 @@ A generic, append-only **polymorphic** `AuditLog` tracks material changes to `TA
 - JWT lifetime: **2 hours**, no refresh token for MVP. Token stored in HttpOnly cookie, `Secure` on HTTPS production deployments, suitable SameSite policy, appropriate expiry, and host-only scoping. Next.js uses a same-origin API/BFF proxy to NestJS. Enforce CSRF protections and origin checks on state-changing operations.
 - Use Argon2id for password hashes; minimum password length **15**, permit long passphrases and avoid arbitrary composition rules. Do not expose user existence in login failures. Throttle authentication and invitation endpoints.
 - Include `sessionVersion` on users and in authentication checks so password changes and administrative revocation can invalidate earlier JWTs. Sign and verify tokens with configured algorithms/issuer/audience where practical, never from client input.
-- Registration means **admin invitation + employee acceptance**; no public registration endpoint creating employees without invitation.
+- Current registration means **administrator-created active employee + initial password**; no public self-registration. Email invitations and employee-set passwords are future improvements.
 
 ## 7. MVP completion criteria
 
