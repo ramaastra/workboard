@@ -530,6 +530,19 @@ export default function TaskWorkspace() {
           </button>
           <button
             type="button"
+            className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-left font-semibold text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+            onClick={() => {
+              router.push("/categories");
+              setMenu(false);
+            }}
+          >
+            <span aria-hidden="true" className="text-base">
+              ▦
+            </span>
+            Categories
+          </button>
+          <button
+            type="button"
             className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-left font-semibold transition-colors ${list.view === "Awaiting review" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground"}`}
             aria-current={list.view === "Awaiting review" ? "page" : undefined}
             onClick={() => {
@@ -1070,6 +1083,7 @@ export default function TaskWorkspace() {
             </div>
             <TaskControls
               state={list}
+              categoryChoices={categories.map((category) => category.name)}
               setState={(next) => {
                 setList(next);
                 setPage(1);

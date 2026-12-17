@@ -6,6 +6,7 @@ import { PrismaModule } from "./prisma.service";
 import { TasksModule } from "./tasks/tasks.module";
 import { PrismaService } from "./prisma.service";
 import { AuthGuard } from "./auth";
+import { CategoriesModule } from "./categories/categories.module";
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error("JWT_SECRET must be configured with at least 32 characters");
 }
@@ -15,6 +16,7 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     PrismaModule,
     TasksModule,
+    CategoriesModule,
   ],
   controllers: [HealthController, AuthController],
   providers: [PrismaService, AuthGuard],
