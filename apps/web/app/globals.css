@@ -1,1 +1,137 @@
+@import "@fontsource-variable/dm-sans";
 @import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --background: #faf8f5;
+  --foreground: #292724;
+  --card: #ffffff;
+  --card-foreground: #292724;
+  --popover: #ffffff;
+  --popover-foreground: #292724;
+  --primary: #b64f36;
+  --primary-hover: #9e412e;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f0ea;
+  --secondary-foreground: #292724;
+  --muted: #f5f0ea;
+  --muted-foreground: #706a62;
+  --accent: #f7e7df;
+  --accent-foreground: #9e412e;
+  --destructive: #9c3341;
+  --destructive-hover: #7d2633;
+  --border: #e8e1d9;
+  --input: #9b9085;
+  --input-hover: #706a62;
+  --ring: #9e412e;
+  --overlay: #292724;
+  --avatar-bg: #e9ded3;
+  --avatar-foreground: #57463b;
+  --sidebar: #f5f0ea;
+  --surface-hover: #f5f0ea;
+  --surface-pressed: #e8e1d9;
+  --radius: 0.625rem;
+  --status-todo: #59616c;
+  --status-todo-bg: #f0f1f2;
+  --status-progress: #2860aa;
+  --status-progress-bg: #e7f0fd;
+  --status-review: #94600e;
+  --status-review-bg: #fff3da;
+  --status-done: #216d48;
+  --status-done-bg: #e5f4eb;
+  --status-cancelled: #9c3341;
+  --status-cancelled-bg: #fcebed;
+}
+
+@theme inline {
+  --spacing: 0.25rem;
+  --breakpoint-md: 50rem;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-input-hover: var(--input-hover);
+  --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+  --color-avatar-bg: var(--avatar-bg);
+  --color-avatar-foreground: var(--avatar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-pressed: var(--surface-pressed);
+  --color-status-todo: var(--status-todo);
+  --color-status-todo-bg: var(--status-todo-bg);
+  --color-status-progress: var(--status-progress);
+  --color-status-progress-bg: var(--status-progress-bg);
+  --color-status-review: var(--status-review);
+  --color-status-review-bg: var(--status-review-bg);
+  --color-status-done: var(--status-done);
+  --color-status-done-bg: var(--status-done-bg);
+  --color-status-cancelled: var(--status-cancelled);
+  --color-status-cancelled-bg: var(--status-cancelled-bg);
+  --font-sans: "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.125rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.3125rem;
+  --text-section-title: 1.125rem;
+  --text-section-title--line-height: 1.75rem;
+  --text-page-title: 1.75rem;
+  --text-page-title--line-height: 2.125rem;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    @apply scroll-smooth;
+  }
+
+  body {
+    @apply m-0 bg-background font-sans text-body text-foreground antialiased;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    @apply font-sans;
+  }
+
+  button:not(:disabled) {
+    @apply cursor-pointer;
+  }
+
+  :focus-visible {
+    @apply outline-none;
+  }
+}
+
+body[data-scroll-locked="1"] [data-slot="task-results-scroll"] {
+  scrollbar-width: none;
+}
+
+body[data-scroll-locked="1"]
+  [data-slot="task-results-scroll"]::-webkit-scrollbar {
+  display: none;
+}

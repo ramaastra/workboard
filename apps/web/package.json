@@ -6,13 +6,26 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint app",
+    "lint": "eslint app components lib",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@daypicker/react": "^10.0.3",
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@radix-ui/react-checkbox": "^1.4.5",
+    "@radix-ui/react-dialog": "^1.3.5",
+    "@radix-ui/react-popover": "^1.4.0",
+    "@radix-ui/react-select": "^2.5.0",
+    "@radix-ui/react-slot": "^1.5.3",
+    "@tanstack/react-table": "^9.3.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
+    "lucide-react": "^1.94.0",
     "next": "^15.5.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.0",
