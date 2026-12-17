@@ -246,7 +246,7 @@ export function useListState() {
     }
     if (target !== current) router.replace(target, { scroll: false });
   }, [state, ready, syncedPath, pathname, router, isListRoute]);
-  return [state, setState] as const;
+  return [state, setState, ready] as const;
 }
 
 export function isOverdue(task: Task) {

@@ -48,7 +48,8 @@ export class TasksController {
     @CurrentTaskActor() actor: TaskActor,
     @Body() body: { version: number } & Parameters<TasksService["update"]>[3],
   ) {
-    return this.tasks.update(id, actor, body.version, body);
+    const { version, ...input } = body;
+    return this.tasks.update(id, actor, version, input);
   }
   @Delete("tasks/:id") remove(
     @Param("id") id: string,

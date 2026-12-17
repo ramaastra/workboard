@@ -18,6 +18,7 @@ import {
   TaskActor,
   transition,
 } from "./task-policy";
+import { EventsService } from "../events/events.service";
 
 const taskSelect = {
   id: true,
@@ -46,7 +47,10 @@ type TaskData = {
 };
 
 export class TasksService {
-  constructor(private readonly db: PrismaClient) {}
+  constructor(
+    private readonly db: PrismaClient,
+    private readonly events: EventsService,
+  ) {}
 
   private validateTaskInput(input: TaskData) {
     if (
@@ -181,6 +185,16 @@ export class TasksService {
       );
       return created;
     });
+    await this.events.captureBackend(
+      "task.created",
+      actor.id,
+      "TASK",
+      task.id,
+      {
+        taskPriority: task.priority,
+        newStatus: task.status,
+      },
+    );
     return task;
   }
 
@@ -386,6 +400,26 @@ export class TasksService {
       );
       return updated;
     });
+    if (input.assigneeId && task.assigneeId !== input.assigneeId) {
+      await this.events.captureBackend(
+        "task.reassigned",
+        actor.id,
+        "TASK",
+        id,
+        {
+          previousAssigneeId: task.assigneeId,
+          newAssigneeId: after.assigneeId,
+          previousStatus: task.status,
+          newStatus: after.status,
+        },
+      );
+    } else {
+      await this.events.captureBackend("task.updated", actor.id, "TASK", id, {
+        updatedFields: Object.keys(input),
+        taskPriority: after.priority,
+        newStatus: after.status,
+      });
+    }
     return after;
   }
 
@@ -394,7 +428,7 @@ export class TasksService {
     assertCanEditTask(actor, task);
     if (task.status === "CANCELLED" || task.version !== version)
       throw new ConflictException("Task is read-only or version is stale");
-    return this.db.$transaction(async (tx) => {
+    const deleted = await this.db.$transaction(async (tx) => {
       const now = new Date();
       await this.cas(tx, id, version, {}, { deletedAt: now });
       await this.audit(
@@ -408,6 +442,11 @@ export class TasksService {
       );
       return { id, deletedAt: now };
     });
+    await this.events.captureBackend("task.deleted", actor.id, "TASK", id, {
+      previousStatus: task.status,
+      taskPriority: task.priority,
+    });
+    return deleted;
   }
 
   async workflow(
@@ -421,7 +460,7 @@ export class TasksService {
     if (task.version !== version)
       throw new ConflictException("Task version is stale");
     const next = transition(task.status, action, actor, task, reason);
-    return this.db.$transaction(async (tx) => {
+    const updated = await this.db.$transaction(async (tx) => {
       await this.cas(
         tx,
         id,
@@ -444,6 +483,23 @@ export class TasksService {
       );
       return updated;
     });
+    const eventNames: Partial<
+      Record<string, Parameters<EventsService["captureBackend"]>[0]>
+    > = {
+      submit: "task.submitted",
+      approve: "task.approved",
+      reject: "task.rejected",
+      reopen: "task.reopened",
+      cancel: "task.cancelled",
+    };
+    const eventName = eventNames[action];
+    if (eventName)
+      await this.events.captureBackend(eventName, actor.id, "TASK", id, {
+        previousStatus: task.status,
+        newStatus: next,
+        taskPriority: task.priority,
+      });
+    return updated;
   }
 
   async comments(id: string, actor: TaskActor) {
@@ -462,7 +518,7 @@ export class TasksService {
       throw new UnprocessableEntityException(
         "Comment must be 1 to 2000 characters",
       );
-    return this.db.$transaction(async (tx) => {
+    const comment = await this.db.$transaction(async (tx) => {
       const comment = await tx.comment.create({
         data: { taskId: id, authorId: actor.id, content: content.trim() },
       });
@@ -478,6 +534,14 @@ export class TasksService {
       });
       return comment;
     });
+    await this.events.captureBackend(
+      "comment.created",
+      actor.id,
+      "COMMENT",
+      comment.id,
+      { contentLength: comment.content.length },
+    );
+    return comment;
   }
   async editComment(id: string, actor: TaskActor, content: string) {
     if (content.trim().length < 1 || content.length > 2000)
@@ -498,7 +562,7 @@ export class TasksService {
       throw new ForbiddenException(
         "Comments can only be edited within 15 minutes",
       );
-    return this.db.$transaction(async (tx) => {
+    const changedComment = await this.db.$transaction(async (tx) => {
       const changed = await tx.comment.updateMany({
         where: {
           id,
@@ -526,6 +590,14 @@ export class TasksService {
       });
       return after;
     });
+    await this.events.captureBackend(
+      "comment.updated",
+      actor.id,
+      "COMMENT",
+      changedComment.id,
+      { contentLength: changedComment.content.length },
+    );
+    return changedComment;
   }
   async timeline(id: string, actor: TaskActor) {
     await this.getVisible(id, actor);

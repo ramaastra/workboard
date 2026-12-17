@@ -35,8 +35,9 @@ import { FormField } from "@/components/ui/form-field";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { type Task } from "../mock-data";
 import { TaskControls, useListState } from "../task-controls";
-import { TaskTable } from "../task-table";
+import { countMatchingTasks, TaskTable } from "../task-table";
 import { taskAuditLabel } from "../task-timeline-label";
+import { createTaskViewDeduper, trackEvent } from "@/lib/events";
 import {
   getTaskListReturnUrl,
   serializeListState,
@@ -178,7 +179,7 @@ export default function TaskWorkspace() {
     role: string;
   } | null>(null);
   const [error, setError] = useState("");
-  const [list, setList] = useListState();
+  const [list, setList, listReady] = useListState();
   const page = list.page;
   const setPage = (nextPage: number) =>
     setList((current) => ({ ...current, page: nextPage }));
@@ -209,6 +210,115 @@ export default function TaskWorkspace() {
   const previousMenuRef = useRef(false);
   const workflowTriggerRef = useRef<HTMLButtonElement | null>(null);
   const workflowHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const viewedTaskRef = useRef(createTaskViewDeduper());
+  const taskEntryPointRef = useRef<"TASK_LIST" | "DIRECT_LINK">("DIRECT_LINK");
+  const lastSearchRef = useRef<string | null>(null);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFilterRef = useRef<string | null>(null);
+  const searchContextRef = useRef({
+    filters: list.filters,
+    view: list.view,
+    search: list.search,
+    tasks,
+  });
+  searchContextRef.current = {
+    filters: list.filters,
+    view: list.view,
+    search: list.search,
+    tasks,
+  };
+
+  useEffect(() => {
+    if (!routeTaskId || routeTaskId === "new" || isEditRoute) {
+      viewedTaskRef.current.reset();
+      taskEntryPointRef.current = "DIRECT_LINK";
+      return;
+    }
+    if (routeLoading || !selected || String(selected.id) !== routeTaskId)
+      return;
+    if (!viewedTaskRef.current.shouldSend(routeTaskId)) return;
+    trackEvent({
+      eventName: "task.viewed",
+      entityType: "TASK",
+      entityId: routeTaskId,
+      metadata: { entryPoint: taskEntryPointRef.current },
+    });
+  }, [routeTaskId, routeLoading, selected, isEditRoute]);
+
+  useEffect(() => {
+    if (!listReady) return;
+    const search = list.search.trim();
+    if (lastSearchRef.current === null) {
+      lastSearchRef.current = search;
+      return;
+    }
+    if (lastSearchRef.current === search) return;
+    lastSearchRef.current = search;
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (search.length < 2) return;
+    searchTimerRef.current = setTimeout(() => {
+      const {
+        filters,
+        view: selectedView,
+        search: currentSearch,
+        tasks: currentTasks,
+      } = searchContextRef.current;
+      const activeFilters = filters.map(({ field }) =>
+        field === "dueFrom" || field === "dueTo"
+          ? "due"
+          : field === "createdFrom" || field === "createdTo"
+            ? "created"
+            : field,
+      );
+      const view = selectedView.toUpperCase().replaceAll(" ", "_");
+      trackEvent({
+        eventName: "task.searched",
+        metadata: {
+          searchLength: Math.min(search.length, 200),
+          matchedCount: countMatchingTasks(currentTasks, {
+            search: currentSearch,
+            filters,
+            view: selectedView,
+          }),
+          activeFilters: [...new Set(activeFilters)],
+          selectedView: view,
+        },
+      });
+    }, 600);
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    };
+  }, [list.search, listReady]);
+
+  useEffect(() => {
+    if (!listReady) return;
+    const signature = JSON.stringify(list.filters);
+    if (lastFilterRef.current === null) {
+      lastFilterRef.current = signature;
+      return;
+    }
+    if (lastFilterRef.current === signature) return;
+    lastFilterRef.current = signature;
+    const activeFilters = list.filters.map(({ field }) =>
+      field === "dueFrom" || field === "dueTo"
+        ? "due"
+        : field === "createdFrom" || field === "createdTo"
+          ? "created"
+          : field,
+    );
+    trackEvent({
+      eventName: "task.filtered",
+      metadata: {
+        activeFilters: [...new Set(activeFilters)],
+        filterCount: new Set(activeFilters).size,
+        matchedCount: countMatchingTasks(tasks, {
+          search: list.search,
+          filters: list.filters,
+          view: list.view,
+        }),
+      },
+    });
+  }, [list.filters, list.search, list.view, tasks, listReady]);
 
   function currentTaskListUrl() {
     if (pathname !== "/tasks") return getTaskListReturnUrl();
@@ -373,6 +483,7 @@ export default function TaskWorkspace() {
   async function openTask(task: Task) {
     setError("");
     currentTaskListUrl();
+    taskEntryPointRef.current = "TASK_LIST";
     router.push(`/tasks/${task.id}`);
   }
 
@@ -793,6 +904,21 @@ export default function TaskWorkspace() {
             </span>
             Reviews
           </button>
+          {currentUser?.role === "ADMIN" && (
+            <button
+              type="button"
+              className="flex min-h-10 items-center gap-3 rounded-lg px-3 text-left font-semibold text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+              onClick={() => {
+                router.push("/events");
+                setMenu(false);
+              }}
+            >
+              <span aria-hidden="true" className="text-base">
+                ◷
+              </span>
+              Events
+            </button>
+          )}
         </nav>
         <div className="mt-auto flex items-center gap-2.5 border-t border-border px-1 pt-5">
           <span className="grid size-[34px] shrink-0 place-items-center rounded-full bg-avatar-bg text-[11px] font-bold text-avatar-foreground">

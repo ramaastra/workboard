@@ -5,6 +5,8 @@ import { TasksService } from "./tasks.service";
 import { PrismaModule } from "../prisma.service";
 import { JwtModule } from "@nestjs/jwt";
 import { AuthGuard } from "../auth";
+import { EventsService } from "../events/events.service";
+import { EventsModule } from "../events/events.module";
 
 // The application module binds this token to its shared PrismaService (implemented with auth/core wiring).
 @Module({
@@ -12,13 +14,15 @@ import { AuthGuard } from "../auth";
   imports: [
     PrismaModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
+    EventsModule,
   ],
   providers: [
     AuthGuard,
     {
       provide: TasksService,
-      useFactory: (db: PrismaClient) => new TasksService(db),
-      inject: ["WORKBOARD_PRISMA"],
+      useFactory: (db: PrismaClient, events: EventsService) =>
+        new TasksService(db, events),
+      inject: ["WORKBOARD_PRISMA", EventsService],
     },
   ],
   exports: [TasksService],
