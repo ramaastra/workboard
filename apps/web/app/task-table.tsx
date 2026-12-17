@@ -119,9 +119,6 @@ function createTaskColumns(onOpenTask: (task: Task) => void) {
           >
             <span className="truncate">{row.original.title}</span>
           </Button>
-          <span className="ml-2 text-xs text-muted-foreground">
-            #{row.original.id}
-          </span>
         </div>
       ),
     }),
@@ -170,6 +167,7 @@ export function TaskTable({
   page,
   setPage,
   onOpenTask,
+  onCreateTask,
 }: {
   tasks: Task[];
   state: ListState;
@@ -177,6 +175,7 @@ export function TaskTable({
   page: number;
   setPage: (page: number) => void;
   onOpenTask: (task: Task) => void;
+  onCreateTask: () => void;
 }) {
   const taskColumns = useMemo(
     () => createTaskColumns(onOpenTask),
@@ -360,24 +359,38 @@ export function TaskTable({
         </table>
         {!total && (
           <div className="px-6 py-12 text-center">
-            <h2 className="text-base font-semibold">No tasks found</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Try a different search or clear your filters.
-            </p>
-            <Button
-              className="mt-4"
-              onClick={() => {
-                setState((current) => ({
-                  ...current,
-                  view: "All tasks",
-                  search: "",
-                  filters: [],
-                }));
-                setPage(1);
-              }}
-            >
-              View all tasks
-            </Button>
+            {tasks.length === 0 ? (
+              <>
+                <h2 className="text-base font-semibold">No tasks yet</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Create a task to get work moving.
+                </p>
+                <Button className="mt-4" onClick={onCreateTask}>
+                  Create task
+                </Button>
+              </>
+            ) : (
+              <>
+                <h2 className="text-base font-semibold">No tasks found</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Try a different search or clear your filters.
+                </p>
+                <Button
+                  className="mt-4"
+                  onClick={() => {
+                    setState((current) => ({
+                      ...current,
+                      view: "All tasks",
+                      search: "",
+                      filters: [],
+                    }));
+                    setPage(1);
+                  }}
+                >
+                  View all tasks
+                </Button>
+              </>
+            )}
           </div>
         )}
       </div>

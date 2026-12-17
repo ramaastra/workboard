@@ -49,6 +49,7 @@ export function SearchableSelect({
   const [chipsExpanded, setChipsExpanded] = useState(false);
   const [visibleChipCount, setVisibleChipCount] = useState(selected.length);
   const selectedChipsRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const shown = useMemo(
     () =>
       options.filter((option) =>
@@ -233,6 +234,7 @@ export function SearchableSelect({
             )}
             <PopoverTrigger asChild>
               <Button
+                ref={triggerRef}
                 id={id}
                 type="button"
                 variant="ghost"
@@ -282,6 +284,7 @@ export function SearchableSelect({
         <div className="relative min-w-0 w-full">
           <PopoverTrigger asChild>
             <Button
+              ref={triggerRef}
               id={id}
               type="button"
               variant="outline"
@@ -322,7 +325,17 @@ export function SearchableSelect({
           )}
         </div>
       )}
-      <PopoverContent align="start" className="p-0">
+      <PopoverContent
+        align="start"
+        className="p-0"
+        onEscapeKeyDown={(event) => {
+          // Keep the first Escape inside a nested dialog focused on its select.
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+          requestAnimationFrame(() => triggerRef.current?.focus());
+        }}
+      >
         <Command shouldFilter={false}>
           <CommandInput
             autoFocus
