@@ -535,7 +535,10 @@ export class TasksService {
         include: { author: { select: { id: true, name: true } } },
       }),
       this.db.auditLog.findMany({
-        where: { taskId: id },
+        // Comment records are already included as timeline entries above.
+        // Their polymorphic audit rows remain stored, but would duplicate the
+        // same logical operation when rendered beside the comment itself.
+        where: { taskId: id, entityType: AuditEntityType.TASK },
         include: { actor: { select: { id: true, name: true } } },
       }),
     ]);

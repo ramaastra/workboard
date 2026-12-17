@@ -33,6 +33,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { type Task } from "../mock-data";
 import { TaskControls, useListState } from "../task-controls";
 import { TaskTable } from "../task-table";
+import { taskAuditLabel } from "../task-timeline-label";
 import {
   getTaskListReturnUrl,
   serializeListState,
@@ -69,6 +70,7 @@ type ApiTimelineEntry = {
   item: ApiComment & {
     actor?: { name: string };
     action?: string;
+    entityType?: string;
     reason?: string | null;
   };
 };
@@ -892,7 +894,7 @@ export default function TaskWorkspace() {
                               <strong>{actor ?? "Workboard"}</strong>
                               {isComment
                                 ? " commented"
-                                : ` ${item.action ?? "updated"} this task`}
+                                : ` ${taskAuditLabel(item.action)}`}
                             </p>
                             {isComment && (
                               <p className="mt-1 text-foreground">
