@@ -9,7 +9,7 @@ const opts = {
   maxAge: 7200,
 };
 const allowed =
-  /^(auth\/(me|logout)|tasks(\/[0-9a-f-]+(\/(start|submit|approve|reject|reopen|cancel|comments|timeline))?)?|categories|users|comments\/[0-9a-f-]+)$/i;
+  /^(auth\/(me|logout)|tasks(\/[0-9a-f-]+(\/(start|submit|approve|reject|reopen|cancel|comments|timeline))?)?|categories|users|comments\/[0-9a-f-]+|events)$/i;
 async function proxy(
   req: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },

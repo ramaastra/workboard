@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ForbiddenException } from "@nestjs/common";
+import { EventsService } from "./events.service";
+import {
+  assertEventAdmin,
+  createFrontendEventInput,
+  parseEventQuery,
+  validateFrontendEventBody,
+} from "./events.validation";
+
+const actorId = "3f7b7c21-c3f2-4e18-b8ad-3c8fd574ef26";
+const taskId = "707f523c-c085-45ef-944c-e94437f7cbbd";
+const eventId = "87f9aa9b-195b-4f57-90e4-a9b0f788107c";
+
+function frontendEvent(extra: Record<string, unknown> = {}) {
+  return {
+    eventId,
+    schemaVersion: 1,
+    eventName: "task.viewed",
+    entityType: "TASK",
+    entityId: taskId,
+    metadata: { entryPoint: "DIRECT_LINK" },
+    occurredAt: new Date().toISOString(),
+    ...extra,
+  };
+}
+
+test("event metadata is event-specific, bounded, and rejects unknown fields", () => {
+  assert.equal(
+    validateFrontendEventBody(frontendEvent()).eventName,
+    "task.viewed",
+  );
+  assert.throws(() =>
+    validateFrontendEventBody(
+      frontendEvent({ metadata: { entryPoint: "DIRECT_LINK", email: "x" } }),
+    ),
+  );
+  assert.throws(() =>
+    validateFrontendEventBody(frontendEvent({ eventName: "task.deleted" })),
+  );
+  assert.throws(() => validateFrontendEventBody(frontendEvent({ actorId })));
+  assert.throws(() =>
+    validateFrontendEventBody(
+      frontendEvent({
+        eventName: "task.searched",
+        metadata: { searchLength: 2 },
+        entityType: "COMMENT",
+      }),
+    ),
+  );
+});
+
+test("frontend ingestion input derives actor identity from the authenticated actor", () => {
+  const input = createFrontendEventInput(actorId, frontendEvent());
+  assert.equal(input.actorId, actorId);
+  assert.equal(input.source, "FRONTEND");
+});
+
+test("duplicate event IDs are idempotent and storage failures are best effort", async () => {
+  const ids = new Set<string>();
+  const store = {
+    insertOnce: async (event: { eventId: string }) => {
+      ids.add(event.eventId);
+    },
+    list: async () => ({ data: [], meta: {} }),
+  };
+  const service = new EventsService(store);
+  const event = {
+    eventId,
+    eventName: "task.approved" as const,
+    source: "BACKEND" as const,
+    actorId,
+    entityType: "TASK" as const,
+    entityId: taskId,
+    metadata: {
+      previousStatus: "IN_REVIEW",
+      newStatus: "DONE",
+      taskPriority: "HIGH",
+    },
+  };
+  assert.equal(await service.capture(event), true);
+  assert.equal(await service.capture(event), true);
+  assert.equal(ids.size, 1);
+  const unavailable = new EventsService({
+    insertOnce: async () => {
+      throw new Error("database unavailable");
+    },
+    list: async () => ({ data: [], meta: {} }),
+  });
+  assert.equal(await unavailable.capture(event), false);
+});
+
+test("event listing authorization and pagination/filter validation", async () => {
+  assert.throws(() => assertEventAdmin("EMPLOYEE"), ForbiddenException);
+  assert.doesNotThrow(() => assertEventAdmin("ADMIN"));
+  assert.deepEqual(
+    parseEventQuery({ page: "2", pageSize: "25", source: "BACKEND", actorId }),
+    { page: 2, pageSize: 25, source: "BACKEND", actorId },
+  );
+  assert.throws(() => parseEventQuery({ pageSize: "101" }));
+  assert.throws(() => parseEventQuery({ unbounded: "true" }));
+});

@@ -172,6 +172,8 @@ Frontend events accepted via authenticated `POST /events`; validate event name, 
 - `task.filtered`: filter types/count, matched count.
 - `task.viewed`: entry point, view.
 
+The API stores events in MongoDB through a lazy Mongoose connection so an unavailable analytics database does not prevent API startup. Persistence failures are logged and swallowed for backend business events after PostgreSQL commits. Frontend event ingestion returns a service-unavailable response if MongoDB cannot store the event. A small in-memory per-actor rate window limits ingestion to 60 requests per minute per API process; deployments with multiple replicas should move this limit to shared infrastructure. The admin event list is protected by the same authentication guard plus an explicit ADMIN role check. A transactional outbox remains the recommended reliability improvement if analytics delivery becomes business-critical.
+
 ## 8. Frontend pages and state
 
 - `/login`, `/register` or `/accept-invitation` (invitation acceptance is the registration flow), `/tasks`, `/tasks/[id]`, admin `/employees`, admin `/invitations`, admin `/categories`, admin `/events`, profile/password settings. Route names may be simplified, but keep consistent documented behavior.
