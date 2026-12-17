@@ -19,7 +19,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { FormField } from "@/components/ui/form-field";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type { Task } from "./mock-data";
-import { serializeListState } from "./list-state-url";
+import { serializeListState, taskListReturnStorageKey } from "./list-state-url";
 
 export const views = [
   "All tasks",
@@ -72,6 +72,8 @@ const defaults: ListState = {
   page: 1,
   visible: defaultColumns,
 };
+const preferencesKey = "workboard-list-preferences-v2";
+const legacyPreferencesKey = "workboard-list-preferences";
 const labels: Record<Field, string> = {
   title: "Task title",
   creator: "Creator",
@@ -143,17 +145,25 @@ function parseJSON(value: string | null): unknown {
   }
 }
 
-function readState(): ListState {
+function readState(readUrlState = true): ListState {
   let saved: Partial<ListState> = {};
   try {
+    const current = localStorage.getItem(preferencesKey);
     const parsed = JSON.parse(
-      localStorage.getItem("workboard-list-preferences") || "{}",
+      current || localStorage.getItem(legacyPreferencesKey) || "{}",
     );
     saved = parsed && typeof parsed === "object" ? parsed : {};
+    // Older versions automatically persisted prototype defaults. Treat those
+    // values as unselected; preferences written under v2 are user choices.
+    if (!current) {
+      delete saved.sort;
+      delete saved.direction;
+      delete saved.size;
+    }
   } catch {
     /* Ignore invalid saved preferences. */
   }
-  const params = new URLSearchParams(location.search);
+  const params = new URLSearchParams(readUrlState ? location.search : "");
   const view = params.has("view") ? params.get("view") : saved.view;
   const sort = params.has("sort") ? params.get("sort") : saved.sort;
   const direction = params.has("direction")
@@ -193,35 +203,49 @@ function readState(): ListState {
 export function useListState() {
   const router = useRouter();
   const pathname = usePathname();
+  const isListRoute = pathname === "/tasks";
   const [state, setState] = useState<ListState>(defaults);
   const [ready, setReady] = useState(false);
+  const [syncedPath, setSyncedPath] = useState<string | null>(null);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setState(readState());
+      setState(readState(location.pathname === "/tasks"));
+      setSyncedPath(pathname);
       setReady(true);
     }, 0);
-    const pop = () => setState(readState());
+    const pop = () => {
+      if (location.pathname === "/tasks") setState(readState(true));
+    };
     window.addEventListener("popstate", pop);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("popstate", pop);
     };
-  }, []);
+  }, [pathname]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || syncedPath !== pathname) return;
     const saved: Partial<ListState> = { ...state };
     delete saved.search;
     delete saved.page;
     try {
-      localStorage.setItem("workboard-list-preferences", JSON.stringify(saved));
+      localStorage.setItem(preferencesKey, JSON.stringify(saved));
     } catch {
       /* Storage is optional. */
+    }
+    if (!isListRoute) {
+      if (location.search) router.replace(pathname, { scroll: false });
+      return;
     }
     const query = serializeListState(state, location.search);
     const target = `${pathname}${query ? `?${query}` : ""}`;
     const current = `${location.pathname}${location.search}`;
+    try {
+      sessionStorage.setItem(taskListReturnStorageKey, target);
+    } catch {
+      /* Session storage is optional. */
+    }
     if (target !== current) router.replace(target, { scroll: false });
-  }, [state, ready, pathname, router]);
+  }, [state, ready, syncedPath, pathname, router, isListRoute]);
   return [state, setState] as const;
 }
 

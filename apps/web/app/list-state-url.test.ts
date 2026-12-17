@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { serializeListState } from "./list-state-url";
+import {
+  normalizeTaskListReturnUrl,
+  serializeListState,
+} from "./list-state-url";
 
 const defaults = {
   view: "All tasks",
@@ -32,4 +35,17 @@ test("keeps non-default state and removes stale default parameters", () => {
     ),
     "search=release&sort=due&direction=asc&size=50&page=3",
   );
+});
+
+test("accepts only task-list URLs as return locations", () => {
+  assert.equal(
+    normalizeTaskListReturnUrl("/tasks?sort=title&direction=asc"),
+    "/tasks?sort=title&direction=asc",
+  );
+  assert.equal(normalizeTaskListReturnUrl("/tasks/123?sort=title"), "/tasks");
+  assert.equal(
+    normalizeTaskListReturnUrl("https://example.com/tasks"),
+    "/tasks",
+  );
+  assert.equal(normalizeTaskListReturnUrl(null), "/tasks");
 });

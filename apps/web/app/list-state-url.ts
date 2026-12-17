@@ -17,6 +17,18 @@ const ownedKeys = [
   "size",
   "page",
 ];
+export const taskListReturnStorageKey = "workboard-last-task-list-url";
+
+export function normalizeTaskListReturnUrl(saved: string | null) {
+  return saved && /^\/tasks(?:\?.*)?$/.test(saved) ? saved : "/tasks";
+}
+
+export function getTaskListReturnUrl() {
+  if (typeof sessionStorage === "undefined") return "/tasks";
+  return normalizeTaskListReturnUrl(
+    sessionStorage.getItem(taskListReturnStorageKey),
+  );
+}
 
 export function serializeListState(state: UrlListState, currentSearch = "") {
   const params = new URLSearchParams(currentSearch);
