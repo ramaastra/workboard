@@ -96,7 +96,9 @@ export default function Home() {
   } | null>(null);
   const [error, setError] = useState("");
   const [list, setList] = useListState();
-  const [page, setPage] = useState(1);
+  const page = list.page;
+  const setPage = (nextPage: number) =>
+    setList((current) => ({ ...current, page: nextPage }));
   const [selected, setSelected] = useState<Task | null>(null);
   const [draft, setDraft] = useState<Task | null>(null);
   const [errors, setErrors] = useState(false);

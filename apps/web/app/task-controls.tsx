@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { Columns3, ListFilter, Search, X } from "lucide-react";
 import {
   Button,
@@ -18,6 +19,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { FormField } from "@/components/ui/form-field";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type { Task } from "./mock-data";
+import { serializeListState } from "./list-state-url";
 
 export const views = [
   "All tasks",
@@ -57,6 +59,7 @@ export type ListState = {
   sort: string;
   direction: "asc" | "desc" | "default";
   size: number;
+  page: number;
   visible: string[];
 };
 const defaults: ListState = {
@@ -66,6 +69,7 @@ const defaults: ListState = {
   sort: "default",
   direction: "default",
   size: 20,
+  page: 1,
   visible: defaultColumns,
 };
 const labels: Record<Field, string> = {
@@ -156,6 +160,7 @@ function readState(): ListState {
     ? params.get("direction")
     : saved.direction;
   const size = Number(params.has("size") ? params.get("size") : saved.size);
+  const page = Number(params.has("page") ? params.get("page") : 1);
   return {
     view: views.includes(view || "") ? view! : defaults.view,
     search: params.get("search") || "",
@@ -178,6 +183,7 @@ function readState(): ListState {
       ? (direction as ListState["direction"])
       : "default",
     size: [10, 20, 50].includes(size) ? size : 20,
+    page: Number.isInteger(page) && page > 0 ? Math.min(page, 10000) : 1,
     visible: Array.isArray(saved.visible)
       ? columns.filter((column) => saved.visible!.includes(column))
       : defaultColumns,
@@ -185,6 +191,8 @@ function readState(): ListState {
 }
 
 export function useListState() {
+  const router = useRouter();
+  const pathname = usePathname();
   const [state, setState] = useState<ListState>(defaults);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -201,21 +209,19 @@ export function useListState() {
   }, []);
   useEffect(() => {
     if (!ready) return;
-    const { search, ...saved } = state;
+    const saved: Partial<ListState> = { ...state };
+    delete saved.search;
+    delete saved.page;
     try {
       localStorage.setItem("workboard-list-preferences", JSON.stringify(saved));
     } catch {
       /* Storage is optional. */
     }
-    const url = new URL(location.href);
-    url.searchParams.set("view", state.view);
-    url.searchParams.set("search", search);
-    url.searchParams.set("filters", JSON.stringify(state.filters));
-    url.searchParams.set("sort", state.sort);
-    url.searchParams.set("direction", state.direction);
-    url.searchParams.set("size", String(state.size));
-    history.replaceState(history.state, "", url);
-  }, [state, ready]);
+    const query = serializeListState(state, location.search);
+    const target = `${pathname}${query ? `?${query}` : ""}`;
+    const current = `${location.pathname}${location.search}`;
+    if (target !== current) router.replace(target, { scroll: false });
+  }, [state, ready, pathname, router]);
   return [state, setState] as const;
 }
 
