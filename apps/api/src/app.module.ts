@@ -3,6 +3,7 @@ import { HealthController } from "./health.controller";
 import { JwtModule } from "@nestjs/jwt";
 import { AuthController } from "./auth.controller";
 import { PrismaModule } from "./prisma.service";
+import { TasksModule } from "./tasks/tasks.module";
 import { PrismaService } from "./prisma.service";
 import { AuthGuard } from "./auth";
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -13,6 +14,7 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   imports: [
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     PrismaModule,
+    TasksModule,
   ],
   controllers: [HealthController, AuthController],
   providers: [PrismaService, AuthGuard],
