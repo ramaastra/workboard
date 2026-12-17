@@ -8,14 +8,16 @@
     "start": "node dist/main.js",
     "lint": "eslint src",
     "typecheck": "pnpm db:generate && tsc --noEmit",
-    "db:generate": "dotenv_config_path=../../.env node -r dotenv/config ./node_modules/prisma/build/index.js generate",
-    "db:migrate": "dotenv_config_path=../../.env node -r dotenv/config ./node_modules/prisma/build/index.js migrate dev"
+    "db:generate": "DOTENV_CONFIG_PATH=../../.env node -r dotenv/config ./node_modules/prisma/build/index.js generate",
+    "db:migrate": "DOTENV_CONFIG_PATH=../../.env node -r dotenv/config ./node_modules/prisma/build/index.js migrate dev",
+    "db:seed": "DOTENV_CONFIG_PATH=../../.env node -r dotenv/config prisma/seed.cjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-express": "^11.1.0",
     "@prisma/client": "^6.19.0",
+    "argon2": "^0.45.3",
     "dotenv": "^16.6.1",
     "mongoose": "^8.19.0",
     "reflect-metadata": "^0.2.2",

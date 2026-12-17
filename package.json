@@ -13,7 +13,8 @@
     "format:check": "prettier --check .",
     "format": "prettier --write .",
     "db:generate": "pnpm --filter @workboard/api db:generate",
-    "db:migrate": "pnpm --filter @workboard/api db:migrate"
+    "db:migrate": "pnpm --filter @workboard/api db:migrate",
+    "db:seed": "pnpm --filter @workboard/api db:seed"
   },
   "devDependencies": {
     "prettier": "3.6.2",
