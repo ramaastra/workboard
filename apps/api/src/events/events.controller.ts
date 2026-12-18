@@ -17,8 +17,37 @@ import {
   createFrontendEventInput,
   parseEventQuery,
 } from "./events.validation";
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiCreatedResponse,
+  ApiExtraModels,
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+  ApiTooManyRequestsResponse,
+  ApiServiceUnavailableResponse,
+} from "@nestjs/swagger";
+import {
+  ApiErrorDto,
+  EventIngestResponseDto,
+  EventListResponseDto,
+  EventRequestDto,
+  TaskFilteredMetadataDto,
+  TaskSearchedMetadataDto,
+  TaskViewedMetadataDto,
+} from "../openapi.dto";
+import { ApiPageQueries, ApiStandardErrors } from "../openapi.decorators";
 
 @UseGuards(AuthGuard)
+@ApiTags("Events")
+@ApiBearerAuth("access-token")
+@ApiExtraModels(
+  TaskFilteredMetadataDto,
+  TaskSearchedMetadataDto,
+  TaskViewedMetadataDto,
+)
 @Controller("events")
 export class EventsController {
   private readonly rateWindows = new Map<
@@ -29,6 +58,22 @@ export class EventsController {
   constructor(@Inject(EventsService) private readonly events: EventsService) {}
 
   @Post()
+  @ApiOperation({ summary: "Ingest an allowlisted frontend analytics event" })
+  @ApiBody({
+    type: EventRequestDto,
+    description:
+      "Actor identity is taken from the authenticated JWT; do not send actorId, raw search text, or entity content.",
+  })
+  @ApiCreatedResponse({ type: EventIngestResponseDto })
+  @ApiStandardErrors({ unauthorized: true, badRequest: true })
+  @ApiTooManyRequestsResponse({
+    type: ApiErrorDto,
+    description: "At most 60 frontend events per actor per minute.",
+  })
+  @ApiServiceUnavailableResponse({
+    type: ApiErrorDto,
+    description: "MongoDB did not persist the requested frontend event.",
+  })
   async ingest(@CurrentActor() actor: Actor, @Body() rawBody: unknown) {
     const now = Date.now();
     let rate = this.rateWindows.get(actor.id);
@@ -59,6 +104,29 @@ export class EventsController {
   }
 
   @Get()
+  @ApiOperation({ summary: "List analytics events (admin only)" })
+  @ApiPageQueries({
+    sort: ["occurredAt", "eventName", "source", "actorId", "entityId"],
+    defaultDirection: "desc",
+  })
+  @ApiQuery({
+    name: "eventName",
+    required: false,
+    description: "Filter by a supported frontend or backend event name.",
+  })
+  @ApiQuery({ name: "source", required: false, enum: ["FRONTEND", "BACKEND"] })
+  @ApiQuery({ name: "actorId", required: false, format: "uuid" })
+  @ApiQuery({ name: "entityType", required: false, enum: ["TASK", "COMMENT"] })
+  @ApiQuery({ name: "entityId", required: false, format: "uuid" })
+  @ApiQuery({
+    name: "from",
+    required: false,
+    type: String,
+    format: "date-time",
+  })
+  @ApiQuery({ name: "to", required: false, type: String, format: "date-time" })
+  @ApiOkResponse({ type: EventListResponseDto })
+  @ApiStandardErrors({ unauthorized: true, forbidden: true, badRequest: true })
   list(
     @CurrentActor() actor: Actor,
     @Query() rawQuery: Record<string, string | undefined>,

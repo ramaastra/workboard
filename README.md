@@ -69,6 +69,8 @@ The seed requires a valid email, a name, and a passphrase of at least 15 charact
 
 - Web app: <http://localhost:3000>
 - NestJS API: <http://localhost:3001/api/v1>
+- Swagger UI: <http://localhost:3001/api/docs>
+- OpenAPI JSON: <http://localhost:3001/api/docs-json>
 - Mailpit UI: <http://localhost:8025> (SMTP on `localhost:1025`)
 - PostgreSQL: `localhost:5432`; MongoDB: `localhost:27017`
 - Admin event explorer: <http://localhost:3000/events> after signing in as an admin
@@ -123,7 +125,7 @@ If MongoDB is down, committed PostgreSQL task work remains successful but backen
 
 ## API reference
 
-The API is versioned under `/api/v1`. This repository does not currently include Swagger/OpenAPI; the controller reference below is the implemented endpoint surface. Browser pages call the same-origin `http://localhost:3000/api/...` proxy for authenticated requests. The API listens on `127.0.0.1` by default.
+The API is versioned under `/api/v1`. Swagger UI is served at <http://localhost:3001/api/docs>, with the generated OpenAPI JSON at <http://localhost:3001/api/docs-json>. The document is generated from the NestJS controllers and describes the implemented endpoint surface, query parameters, request/response schemas, bearer security, and common errors. Browser pages use the same-origin Next.js `http://localhost:3000/api/...` proxy and an HttpOnly cookie; Swagger's Bearer authentication is for direct API clients. For direct testing, sign in through `POST /api/v1/auth/login`, copy the returned short-lived JWT into Swagger's **Authorize** dialog, and use the `access-token` bearer scheme. Never share or commit that token. No real passwords, JWTs, or invitation tokens are included in the schemas or examples.
 
 | Method and path                                                                 | Access                                        | Purpose                                                                                                                                                                      |
 | ------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -163,7 +165,7 @@ List endpoints return `{ data, meta }` with `page`, `pageSize`, `totalItems`, an
 ## Current limitations
 
 - Local SMTP invitation delivery through Mailpit is implemented and covered by an API integration test. Production SMTP credentials, domain authentication, and delivery monitoring must be configured by the operator. Delivery and database state do not use a transactional outbox, so failures between those operations can leave delivery state uncertain.
-- No Swagger UI/OpenAPI document is configured yet.
 - MongoDB analytics is best effort without a transactional outbox; events may be lost after a PostgreSQL commit. Frontend ingestion has a per-process in-memory rate limit.
+- Swagger documents the implemented controllers. Business rules remain enforced by NestJS guards and validation; OpenAPI annotations do not add runtime validation.
 - Automated tests are focused unit and integration tests rather than a complete browser end-to-end suite. Use isolated PostgreSQL and MongoDB databases for integration testing; some PostgreSQL fixtures intentionally remain because audit history is append-only.
 - Deployment hardening, shared rate limiting, and production operations configuration are outside the current local-development setup.

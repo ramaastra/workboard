@@ -111,10 +111,10 @@ A generic, append-only **polymorphic** `AuditLog` tracks material changes to `TA
 4. Backend blocks unauthorized users, invalid transitions, inactive accounts, invalid comment edits, and conflicting task versions.
 5. Comment and audit timeline is visible; task-related mutations create transactional PostgreSQL audit records.
 6. Frontend and backend events can be verified in an admin-only MongoDB-backed event explorer.
-7. Tests cover important authorization, transitions, concurrency, and frontend interactions. The README documents endpoints, setup, assumptions, and trade-offs. Swagger/OpenAPI remains future work.
+7. Tests cover important authorization, transitions, concurrency, and frontend interactions. The README documents endpoints, setup, assumptions, and trade-offs. Swagger/OpenAPI documents the implemented API controllers.
 
 ## 8. Explicit non-goals / time-box priorities
 
 No push notifications, file attachments, Kanban board, team/project hierarchy, real-time updates, custom saved views, full-text search service, permanent deletion, forgot-password service, production SMTP account, refresh token service, distributed transactions, or outbox worker in the MVP.
 
-**Implementation priority:** setup, auth, RBAC, task CRUD, relational schema, Mongo event capture, runnable UI, tests, documentation, full workflow/audit/comments, employee invitations, and server-backed list controls/preferences are implemented. Employee offboarding, bulk handover, profile/password settings, Swagger/OpenAPI, and production email operations remain future work. Document unimplemented decisions truthfully rather than presenting designs as shipped features.
+**Implementation priority:** setup, auth, RBAC, task CRUD, relational schema, Mongo event capture, runnable UI, tests, documentation, full workflow/audit/comments, employee invitations, server-backed list controls/preferences, and Swagger/OpenAPI documentation are implemented. Employee offboarding, bulk handover, profile/password settings, and production email operations remain future work. Document unimplemented decisions truthfully rather than presenting designs as shipped features.

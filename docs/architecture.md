@@ -8,7 +8,7 @@ This document includes both implemented architecture and forward-looking design 
 
 - **Monorepo:** `apps/web` (Next.js App Router, TypeScript, Tailwind), `apps/api` (NestJS, TypeScript), optional `packages/shared` only when it simplifies shared contracts.
 - **Browser:** connects to same-origin Next.js route handlers/BFF for authenticated API calls. A server-side proxy forwards necessary requests and authentication to NestJS; do not expose private API secrets or duplicate business rules in Next.js.
-- **NestJS:** REST under `/api/v1`, validated inputs, JWT authentication, role/resource policy checks, task workflow service, persistence adapters, and structured API errors. Swagger/OpenAPI is not currently configured.
+- **NestJS:** REST under `/api/v1`, validated inputs, JWT authentication, role/resource policy checks, task workflow service, persistence adapters, structured API errors, and generated Swagger/OpenAPI documentation at `/api/docs`.
 - **PostgreSQL + Prisma:** transactional domain entities, relational constraints, polymorphic AuditLog.
 - **MongoDB + Mongoose:** application analytics events, flexible event-specific metadata and indexes.
 - **Mailpit:** locally captured SMTP invitation emails; NestJS uses an SMTP adapter, e.g. Nodemailer.
@@ -133,7 +133,7 @@ Use a consistent list envelope:
 {"data": [], "meta": {"page": 1, "pageSize": 20, "totalItems": 0, "totalPages": 0}}
 ```
 
-Allowlisted sort keys; default page size 20, max 100. Validate UUIDs, enums, text lengths, dates, query parameters, request size; whitelist fields and reject unknown payload properties. Endpoint details are maintained in the README; Swagger is future work.
+Allowlisted sort keys; default page size 20, max 100. Validate UUIDs, enums, text lengths, dates, query parameters, request size; whitelist fields and reject unknown payload properties. Endpoint details are represented in the generated Swagger/OpenAPI document and summarized in the README. OpenAPI annotations describe the existing contracts and are not the runtime validation boundary.
 
 ## 6. Authentication and browser security
 
@@ -188,7 +188,7 @@ The API stores events in MongoDB through a lazy Mongoose connection so an unavai
 - Unit tests: workflow transitions and invalid transitions; policy/authorization; invitation token lifecycle; comment editing time limit; event metadata validation.
 - Integration tests where feasible: transactional task+audit write, conflict handling, task list access scope, bulk handover atomicity, role guards.
 - Frontend tests: at least login/form validation or filtering interaction plus a key task workflow interface.
-- README: prerequisites, environment variables, setup, migration/seed, invitation workflow, running tests, Mailpit URL, API endpoint reference, trade-offs, limitations. Swagger documentation remains future work; do not claim unfinished features.
+- README: prerequisites, environment variables, setup, migration/seed, invitation workflow, running tests, Mailpit URL, Swagger URL/API reference, trade-offs, limitations. Document only implemented features.
 - Example `.env.example` may contain names and safe placeholder values only. Never commit live credentials, session secrets, tokens, or private mail configuration.
 
 ## 10. Decisions and trade-offs
