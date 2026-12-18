@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -16,12 +16,24 @@ import {
   useTable,
   type ColumnVisibilityState,
   type PaginationState,
-  type SortingState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Eye,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Select,
   SelectContent,
   SelectItem,
@@ -110,7 +122,7 @@ export function countMatchingTasks(
 }
 
 const columnHelper = createColumnHelper<typeof taskTableFeatures, Task>();
-function createTaskColumns(onOpenTask: (task: Task) => void) {
+function createTaskColumns() {
   return columnHelper.columns([
     columnHelper.accessor("title", {
       id: "title",
@@ -118,16 +130,9 @@ function createTaskColumns(onOpenTask: (task: Task) => void) {
       enableGlobalFilter: false,
       cell: ({ row }) => (
         <div className="min-w-56">
-          <Button
-            variant="link"
-            className="h-auto min-h-0 max-w-full justify-start text-left font-semibold text-foreground"
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpenTask(row.original);
-            }}
-          >
-            <span className="truncate">{row.original.title}</span>
-          </Button>
+          <span className="block truncate font-semibold text-foreground">
+            {row.original.title}
+          </span>
         </div>
       ),
     }),
@@ -175,7 +180,14 @@ export function TaskTable({
   setState,
   page,
   setPage,
+  totalItems,
+  totalPages,
+  loading,
+  currentUserId,
+  currentUserRole,
   onOpenTask,
+  onEditTask,
+  onDeleteTask,
   onCreateTask,
 }: {
   tasks: Task[];
@@ -183,17 +195,20 @@ export function TaskTable({
   setState: React.Dispatch<React.SetStateAction<ListState>>;
   page: number;
   setPage: (page: number) => void;
+  totalItems: number;
+  totalPages: number;
+  loading: boolean;
+  currentUserId: string | null;
+  currentUserRole: "ADMIN" | "EMPLOYEE" | null;
   onOpenTask: (task: Task) => void;
+  onEditTask: (task: Task) => void;
+  onDeleteTask: (task: Task) => Promise<void>;
   onCreateTask: () => void;
 }) {
-  const taskColumns = useMemo(
-    () => createTaskColumns(onOpenTask),
-    [onOpenTask],
-  );
-  const sorting: SortingState =
-    state.sort === "default"
-      ? [{ id: "created", desc: true }]
-      : [{ id: state.sort, desc: state.direction === "desc" }];
+  const [pendingDelete, setPendingDelete] = useState<Task | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const taskColumns = useMemo(() => createTaskColumns(), []);
   const visibility: ColumnVisibilityState = Object.fromEntries([
     ["title", true],
     ["status", state.visible.includes("Status")],
@@ -205,7 +220,7 @@ export function TaskTable({
     ["created", state.visible.includes("Created date")],
   ]);
   const pagination: PaginationState = {
-    pageIndex: page - 1,
+    pageIndex: 0,
     pageSize: state.size,
   };
   const table = useTable({
@@ -213,16 +228,14 @@ export function TaskTable({
     columns: taskColumns,
     data: tasks,
     state: {
-      sorting,
       columnVisibility: visibility,
       pagination,
       globalFilter: {
-        search: state.search,
-        filters: state.filters,
-        view: state.view,
+        search: "",
+        filters: [],
+        view: "All tasks",
       },
     },
-    onSortingChange: () => {},
     onColumnVisibilityChange: (updater) => {
       const next = functionalUpdate(updater, visibility);
       setState((current) => ({
@@ -256,7 +269,13 @@ export function TaskTable({
   });
 
   const pageRows = table.getRowModel().rows;
-  const total = table.getFilteredRowModel().rows.length;
+  const hasManageablePageTask = pageRows.some(
+    (row) =>
+      (currentUserRole === "ADMIN" ||
+        (currentUserId && row.original.creatorId === currentUserId)) &&
+      row.original.status !== "Cancelled",
+  );
+  const total = totalItems;
   const sortIcon = (direction: false | "asc" | "desc") =>
     direction === "asc" ? (
       <ArrowUp className="size-3.5" aria-hidden="true" />
@@ -283,184 +302,314 @@ export function TaskTable({
 
   return (
     <section aria-label="Task results">
-      <div
-        data-slot="task-results-scroll"
-        tabIndex={0}
-        role="region"
-        aria-label="Task results. Scroll horizontally to view additional columns."
-        className="overflow-x-auto rounded-xl border border-border bg-card focus-visible:border-ring"
-      >
-        <table className="w-full min-w-[800px] border-collapse text-left whitespace-nowrap">
-          <thead className="bg-secondary/65 text-xs font-semibold text-muted-foreground">
-            {table.getHeaderGroups().map((group) => (
-              <tr key={group.id} className="border-b border-border">
-                {group.headers.map((header) => {
-                  const column = header.column;
-                  const sorted = column.getIsSorted();
-                  const activeSort = state.sort === column.id ? sorted : false;
-                  const ariaSort =
-                    state.sort === column.id
-                      ? sorted === "asc"
-                        ? "ascending"
-                        : sorted === "desc"
-                          ? "descending"
-                          : "none"
-                      : "none";
-                  return (
-                    <th
-                      key={header.id}
-                      scope="col"
-                      aria-sort={ariaSort}
-                      className="h-11 px-4 font-semibold"
-                    >
-                      {header.isPlaceholder ? null : column.getCanSort() ? (
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1.5 rounded-sm border border-transparent outline-none hover:text-foreground focus-visible:border-ring"
-                          onClick={() => toggleSort(column.id)}
-                          aria-label={`Sort by ${String(column.columnDef.header)}${activeSort ? `, ${activeSort === "asc" ? "ascending" : "descending"}` : ""}`}
+      {loading ? (
+        <div
+          className="rounded-xl border border-border bg-card px-6 py-12 text-center text-sm text-muted-foreground"
+          role="status"
+        >
+          Loading tasks…
+        </div>
+      ) : (
+        <>
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Task results. Scroll vertically and horizontally to view all rows and columns."
+            className="max-h-[calc(100dvh-23rem)] overscroll-contain overflow-x-auto overflow-y-auto rounded-xl border border-border bg-card focus-visible:border-ring md:max-h-[calc(100dvh-24rem)]"
+          >
+            <table className="w-full min-w-[800px] border-collapse text-left whitespace-nowrap">
+              <thead className="bg-secondary/65 text-xs font-semibold text-muted-foreground">
+                {table.getHeaderGroups().map((group) => (
+                  <tr key={group.id} className="border-b border-border">
+                    {group.headers.map((header) => {
+                      const column = header.column;
+                      const activeSort =
+                        state.sort === column.id
+                          ? state.direction === "default"
+                            ? false
+                            : state.direction
+                          : state.sort === "default" && column.id === "created"
+                            ? "desc"
+                            : false;
+                      const ariaSort =
+                        state.sort === column.id ||
+                        (state.sort === "default" && column.id === "created")
+                          ? activeSort === "asc"
+                            ? "ascending"
+                            : activeSort === "desc"
+                              ? "descending"
+                              : "none"
+                          : "none";
+                      return (
+                        <th
+                          key={header.id}
+                          scope="col"
+                          aria-sort={ariaSort}
+                          className="sticky top-0 z-20 h-11 bg-secondary px-4 font-semibold"
                         >
-                          <table.FlexRender header={header} />
-                          {sortIcon(activeSort)}
-                        </button>
-                      ) : (
-                        <table.FlexRender header={header} />
-                      )}
+                          {header.isPlaceholder ? null : column.getCanSort() ? (
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1.5 rounded-sm border border-transparent outline-none hover:text-foreground focus-visible:border-ring"
+                              onClick={() => toggleSort(column.id)}
+                              aria-label={`Sort by ${String(column.columnDef.header)}${activeSort ? `, ${activeSort === "asc" ? "ascending" : "descending"}` : ""}`}
+                            >
+                              <table.FlexRender header={header} />
+                              {sortIcon(activeSort)}
+                            </button>
+                          ) : (
+                            <table.FlexRender header={header} />
+                          )}
+                        </th>
+                      );
+                    })}
+                    <th
+                      scope="col"
+                      className="relative h-11 w-px whitespace-nowrap px-4 text-right font-semibold sticky right-0 top-0 z-30 bg-secondary before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-border before:content-['']"
+                    >
+                      <span className="sr-only">Actions</span>
                     </th>
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {pageRows.map((row) => {
+                  const canManageTask =
+                    (currentUserRole === "ADMIN" ||
+                      (currentUserId &&
+                        row.original.creatorId === currentUserId)) &&
+                    row.original.status !== "Cancelled";
+                  return (
+                    <tr
+                      key={row.id}
+                      className="group border-b border-border/80 transition-colors last:border-0 hover:bg-secondary/45"
+                    >
+                      {row.getVisibleCells().map((cell, index) => (
+                        <td
+                          key={cell.id}
+                          className="h-[54px] max-w-64 px-4 py-2 text-sm"
+                        >
+                          {index === 0 ? (
+                            <table.FlexRender cell={cell} />
+                          ) : (
+                            <table.FlexRender cell={cell} />
+                          )}
+                        </td>
+                      ))}
+                      <td className="relative h-[54px] w-px whitespace-nowrap px-4 py-2 text-right sticky right-0 z-10 bg-card before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-border before:content-[''] group-hover:bg-secondary">
+                        <div
+                          className={
+                            hasManageablePageTask
+                              ? "grid grid-cols-[repeat(3,2rem)] justify-end gap-1.5"
+                              : "flex justify-end gap-1.5"
+                          }
+                        >
+                          <Button
+                            size="icon-sm"
+                            variant="outline"
+                            className="border-status-progress/30 bg-status-progress-bg text-status-progress hover:bg-status-progress-bg hover:text-status-progress"
+                            aria-label={`View details for ${row.original.title}`}
+                            title="View task details"
+                            onClick={() => onOpenTask(row.original)}
+                          >
+                            <Eye className="size-3.5" aria-hidden="true" />
+                          </Button>
+                          {canManageTask ? (
+                            <Button
+                              size="icon-sm"
+                              variant="outline"
+                              className="border-status-review/30 bg-status-review-bg text-status-review hover:bg-status-review-bg hover:text-status-review"
+                              aria-label={`Edit ${row.original.title}`}
+                              title="Edit task"
+                              onClick={() => onEditTask(row.original)}
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          ) : hasManageablePageTask ? (
+                            <span className="size-8" aria-hidden="true" />
+                          ) : null}
+                          {canManageTask ? (
+                            <Button
+                              size="icon-sm"
+                              variant="outline"
+                              className="border-status-cancelled/30 bg-status-cancelled-bg text-destructive hover:bg-status-cancelled-bg hover:text-destructive"
+                              aria-label={`Delete ${row.original.title}`}
+                              title="Delete task"
+                              onClick={() => {
+                                setDeleteError("");
+                                setPendingDelete(row.original);
+                              }}
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          ) : hasManageablePageTask ? (
+                            <span className="size-8" aria-hidden="true" />
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
                   );
                 })}
-              </tr>
-            ))}
-          </thead>
-          <tbody>
-            {pageRows.map((row) => (
-              <tr
-                key={row.id}
-                tabIndex={0}
-                aria-label={`Open task: ${row.original.title}`}
-                className="cursor-pointer border-b border-border/80 transition-colors last:border-0 hover:bg-secondary/45 focus-visible:outline-none focus-visible:border-ring"
-                onClick={() => onOpenTask(row.original)}
-                onKeyDown={(event) => {
-                  if (
-                    event.target === event.currentTarget &&
-                    (event.key === "Enter" || event.key === " ")
-                  ) {
-                    event.preventDefault();
-                    onOpenTask(row.original);
-                  }
-                }}
-              >
-                {row.getVisibleCells().map((cell, index) => (
-                  <td
-                    key={cell.id}
-                    className="h-[54px] max-w-64 px-4 py-2 text-sm"
-                  >
-                    {index === 0 ? (
-                      <table.FlexRender cell={cell} />
-                    ) : (
-                      <table.FlexRender cell={cell} />
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!total && (
-          <div className="px-6 py-12 text-center">
-            {tasks.length === 0 ? (
-              <>
-                <h2 className="text-base font-semibold">No tasks yet</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Create a task to get work moving.
-                </p>
-                <Button className="mt-4" onClick={onCreateTask}>
-                  Create task
-                </Button>
-              </>
-            ) : (
-              <>
-                <h2 className="text-base font-semibold">No tasks found</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Try a different search or clear your filters.
-                </p>
-                <Button
-                  className="mt-4"
-                  onClick={() => {
-                    setState((current) => ({
-                      ...current,
-                      view: "All tasks",
-                      search: "",
-                      filters: [],
-                    }));
-                    setPage(1);
-                  }}
-                >
-                  View all tasks
-                </Button>
-              </>
+              </tbody>
+            </table>
+            {!total && (
+              <div className="px-6 py-12 text-center">
+                {tasks.length === 0 &&
+                !state.search &&
+                !state.filters.length &&
+                state.view === "All tasks" ? (
+                  <>
+                    <h2 className="text-base font-semibold">No tasks yet</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Create a task to get work moving.
+                    </p>
+                    <Button className="mt-4" onClick={onCreateTask}>
+                      Create task
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="text-base font-semibold">No tasks found</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Try a different search or clear your filters.
+                    </p>
+                    <Button
+                      className="mt-4"
+                      onClick={() => {
+                        setState((current) => ({
+                          ...current,
+                          view: "All tasks",
+                          search: "",
+                          filters: [],
+                        }));
+                        setPage(1);
+                      }}
+                    >
+                      View all tasks
+                    </Button>
+                  </>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
-      <div className="flex flex-col gap-3 py-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <span>
-          Showing {pageRows.length} of {total} tasks
-        </span>
-        <div className="flex flex-wrap items-center gap-3 sm:justify-end">
-          <label className="inline-flex items-center gap-2 whitespace-nowrap">
-            <span>Rows per page</span>
-            <Select
-              value={String(state.size)}
-              onValueChange={(value) => table.setPageSize(Number(value))}
-            >
-              <SelectTrigger
-                aria-label="Rows per page"
-                className="h-9 min-w-[68px] rounded-md px-2.5"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent
-                style={{
-                  width: "var(--radix-select-trigger-width)",
-                  minWidth: "var(--radix-select-trigger-width)",
-                  maxWidth: "var(--radix-select-trigger-width)",
-                }}
-              >
-                {[10, 20, 50].map((size) => (
-                  <SelectItem
-                    key={size}
-                    value={String(size)}
-                    showIndicator={false}
-                    className="mb-1 min-h-9 cursor-pointer px-2 py-1.5"
+          <Dialog
+            open={!!pendingDelete}
+            onOpenChange={(open) => {
+              if (!open && !deleting) {
+                setPendingDelete(null);
+                setDeleteError("");
+              }
+            }}
+          >
+            <DialogContent className="sm:max-w-[440px]">
+              <DialogHeader>
+                <DialogTitle>Delete task?</DialogTitle>
+                <DialogDescription>
+                  {pendingDelete?.title} will be hidden from the task list.
+                </DialogDescription>
+              </DialogHeader>
+              {deleteError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {deleteError}
+                </p>
+              )}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={deleting}
+                  onClick={() => setPendingDelete(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={deleting}
+                  aria-busy={deleting}
+                  onClick={async () => {
+                    if (!pendingDelete || deleting) return;
+                    setDeleting(true);
+                    setDeleteError("");
+                    try {
+                      await onDeleteTask(pendingDelete);
+                      setPendingDelete(null);
+                    } catch (cause) {
+                      setDeleteError(
+                        cause instanceof Error
+                          ? cause.message
+                          : "Unable to delete task.",
+                      );
+                    } finally {
+                      setDeleting(false);
+                    }
+                  }}
+                >
+                  {deleting ? "Deleting…" : "Delete task"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <div className="flex flex-col gap-3 py-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              Showing {pageRows.length} of {total} tasks
+            </span>
+            <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+              <label className="inline-flex items-center gap-2 whitespace-nowrap">
+                <span>Rows per page</span>
+                <Select
+                  value={String(state.size)}
+                  onValueChange={(value) => table.setPageSize(Number(value))}
+                >
+                  <SelectTrigger
+                    aria-label="Rows per page"
+                    className="h-9 min-w-[68px] rounded-md px-2.5"
                   >
-                    {size}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!table.getCanPreviousPage()}
-            onClick={() => table.previousPage()}
-          >
-            Previous
-          </Button>
-          <span>
-            Page {page} of {Math.max(1, table.getPageCount())}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!table.getCanNextPage()}
-            onClick={() => table.nextPage()}
-          >
-            Next
-          </Button>
-        </div>
-      </div>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent
+                    style={{
+                      width: "var(--radix-select-trigger-width)",
+                      minWidth: "var(--radix-select-trigger-width)",
+                      maxWidth: "var(--radix-select-trigger-width)",
+                    }}
+                  >
+                    {[10, 20, 50].map((size) => (
+                      <SelectItem
+                        key={size}
+                        value={String(size)}
+                        showIndicator={false}
+                        className="mb-1 min-h-9 cursor-pointer px-2 py-1.5"
+                      >
+                        {size}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage(page - 1)}
+              >
+                Previous
+              </Button>
+              <span>
+                Page {page} of {Math.max(1, totalPages)}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={page >= totalPages || loading}
+                onClick={() => setPage(page + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
     </section>
   );
 }

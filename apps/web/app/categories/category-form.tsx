@@ -1,9 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Input } from "@/components/ui/controls";
+import { BackLink } from "@/components/ui/back-link";
+import { FormField } from "@/components/ui/form-field";
+import { toast } from "sonner";
 
 type Category = { id: string; name: string };
 
@@ -73,12 +75,16 @@ export function CategoryForm({ categoryId }: { categoryId?: string }) {
       const body = await response.json();
       if (!response.ok)
         throw new Error(body.message ?? "Unable to save category.");
+      toast.success(categoryId ? "Category updated." : "Category created.", {
+        id: `category-${body.id}-${categoryId ? "updated" : "created"}`,
+      });
       router.push("/categories");
       router.refresh();
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Unable to save category.",
-      );
+      const message =
+        cause instanceof Error ? cause.message : "Unable to save category.";
+      setError(message);
+      toast.error(message, { id: "category-save-error" });
     } finally {
       setSaving(false);
     }
@@ -98,37 +104,36 @@ export function CategoryForm({ categoryId }: { categoryId?: string }) {
     );
   if (!admin)
     return (
-      <div>
-        <h1 className="text-2xl font-bold">Administrator access required</h1>
+      <section className="max-w-[1500px]">
+        <BackLink onClick={() => router.push("/categories")}>
+          Back to categories
+        </BackLink>
+        <div className="mb-5 border-b border-border pb-4">
+          <h1 className="text-page-title font-semibold">
+            Administrator access required
+          </h1>
+        </div>
         <p className="mt-2 text-muted-foreground">
           Only administrators can manage categories.
         </p>
-        <Link
-          className="mt-4 inline-block text-primary underline"
-          href="/categories"
-        >
-          Return to categories
-        </Link>
-      </div>
+      </section>
     );
 
   return (
-    <section className="max-w-xl">
-      <Link className="text-sm text-primary underline" href="/categories">
-        ← Categories
-      </Link>
-      <h1 className="mb-6 mt-3 text-3xl font-bold">
-        {categoryId ? "Edit category" : "New category"}
-      </h1>
+    <section className="max-w-[1500px]">
+      <BackLink onClick={() => router.push("/categories")}>
+        Back to categories
+      </BackLink>
+      <div className="mb-5 border-b border-border pb-4">
+        <h1 className="text-page-title font-semibold">
+          {categoryId ? "Edit category" : "New category"}
+        </h1>
+      </div>
       <form
         onSubmit={submit}
-        className="grid gap-4 rounded-lg border border-border bg-card p-6"
+        className="mx-auto grid w-full max-w-2xl gap-4 rounded-xl border border-border bg-card p-6"
       >
-        <label
-          className="grid gap-1 text-sm font-semibold"
-          htmlFor="category-name"
-        >
-          Category name
+        <FormField id="category-name" label="Category name" required>
           <Input
             id="category-name"
             required
@@ -138,16 +143,13 @@ export function CategoryForm({ categoryId }: { categoryId?: string }) {
             onChange={(event) => setName(event.target.value)}
             placeholder="For example, Research"
           />
-          <span className="text-xs font-normal text-muted-foreground">
-            Names are trimmed and must be unique regardless of capitalization.
-          </span>
-        </label>
+        </FormField>
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
           <Button
             type="button"
             variant="outline"

@@ -7,7 +7,9 @@ export type Task = {
   priority: string;
   assignee: string;
   assigneeId?: string;
+  assigneeEmail?: string;
   creator: string;
+  creatorId?: string;
   categories: string[];
   categoryIds?: string[];
   version?: number;

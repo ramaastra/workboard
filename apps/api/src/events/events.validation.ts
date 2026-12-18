@@ -22,6 +22,7 @@ const requestKeys = [
 const queryKeys = [
   "page",
   "pageSize",
+  "search",
   "eventName",
   "source",
   "actorId",
@@ -29,6 +30,8 @@ const queryKeys = [
   "entityId",
   "from",
   "to",
+  "sort",
+  "direction",
 ];
 
 export function validateFrontendEventBody(value: unknown) {
@@ -125,10 +128,21 @@ export function parseEventQuery(
     throw new BadRequestException("Unexpected event filter");
   const page = query.page === undefined ? 1 : Number(query.page);
   const pageSize = query.pageSize === undefined ? 20 : Number(query.pageSize);
+  const search = query.search?.trim();
+  const sort = query.sort ?? "occurredAt";
+  const direction = (query.direction ?? "desc") as "asc" | "desc";
   if (!Number.isInteger(page) || page < 1 || page > 100_000)
     throw new BadRequestException("Invalid page");
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100)
     throw new BadRequestException("Invalid page size");
+  if (search && search.length > 200)
+    throw new BadRequestException("Search must be at most 200 characters");
+  if (
+    !["occurredAt", "eventName", "source", "actorId", "entityId"].includes(sort)
+  )
+    throw new BadRequestException("Invalid event sort field");
+  if (direction !== "asc" && direction !== "desc")
+    throw new BadRequestException("Invalid sort direction");
   if (query.eventName !== undefined && !isEventName(query.eventName))
     throw new BadRequestException("Invalid event name");
   if (query.source && query.source !== "FRONTEND" && query.source !== "BACKEND")
@@ -150,6 +164,9 @@ export function parseEventQuery(
   return {
     page,
     pageSize,
+    ...(search ? { search } : {}),
+    sort: sort as EventQuery["sort"],
+    direction,
     ...(query.eventName ? { eventName: query.eventName } : {}),
     ...(query.source ? { source: query.source as EventSource } : {}),
     ...(query.actorId ? { actorId: query.actorId } : {}),

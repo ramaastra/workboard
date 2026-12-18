@@ -22,6 +22,7 @@ type EventDocument = {
 };
 
 export type EventQuery = {
+  search?: string;
   eventName?: EventName;
   source?: EventSource;
   actorId?: string;
@@ -31,6 +32,8 @@ export type EventQuery = {
   to?: Date;
   page: number;
   pageSize: number;
+  sort?: "occurredAt" | "eventName" | "source" | "actorId" | "entityId";
+  direction?: "asc" | "desc";
 };
 
 @Injectable()
@@ -104,6 +107,14 @@ export class EventsStore implements OnModuleDestroy {
   async list(query: EventQuery) {
     const model = await this.model();
     const filter: Record<string, unknown> = {};
+    if (query.search) {
+      const escaped = query.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.$or = [
+        { eventName: { $regex: escaped, $options: "i" } },
+        { actorId: { $regex: escaped, $options: "i" } },
+        { entityId: { $regex: escaped, $options: "i" } },
+      ];
+    }
     if (query.eventName) filter.eventName = query.eventName;
     if (query.source) filter.source = query.source;
     if (query.actorId) filter.actorId = query.actorId;
@@ -115,10 +126,12 @@ export class EventsStore implements OnModuleDestroy {
         ...(query.to ? { $lte: query.to } : {}),
       };
     }
+    const sortDirection = query.direction === "asc" ? 1 : -1;
+    const sortField = query.sort ?? "occurredAt";
     const [data, totalItems] = await Promise.all([
       model
         .find(filter)
-        .sort({ occurredAt: -1, _id: -1 })
+        .sort({ [sortField]: sortDirection, _id: sortDirection })
         .skip((query.page - 1) * query.pageSize)
         .limit(query.pageSize)
         .lean()

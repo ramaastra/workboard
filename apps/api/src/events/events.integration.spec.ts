@@ -45,6 +45,19 @@ test(
       assert.equal(result.meta.totalItems, 1);
       assert.equal(result.data[0].eventId, eventId);
       assert.equal(result.data[0].metadata.newStatus, "DONE");
+
+      const searchedByEntity = await store.list({
+        search: event.entityId,
+        page: 1,
+        pageSize: 10,
+      });
+      assert.equal(searchedByEntity.meta.totalItems, 1);
+      const metadataIsNotSearchable = await store.list({
+        search: "DONE",
+        page: 1,
+        pageSize: 10,
+      });
+      assert.equal(metadataIsNotSearchable.meta.totalItems, 0);
     } finally {
       await cleanup.collection("events").deleteOne({ eventId });
       await Promise.all([cleanup.close(), store.close()]);

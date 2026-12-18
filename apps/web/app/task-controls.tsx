@@ -582,8 +582,8 @@ export function TaskControls({
             <Button
               variant="outline"
               size="icon"
-              aria-label="Columns"
-              title="Columns"
+              aria-label="Display columns"
+              title="Display columns"
               className="border-input"
             >
               <Columns3 className="size-[18px]" aria-hidden="true" />
@@ -591,7 +591,7 @@ export function TaskControls({
           </DialogTrigger>
           <DialogContent className="sm:max-w-[520px]">
             <DialogHeader className="border-b border-border pb-3">
-              <DialogTitle>Columns</DialogTitle>
+              <DialogTitle>Display columns</DialogTitle>
             </DialogHeader>
             <div
               className="grid gap-x-8 sm:grid-cols-2"

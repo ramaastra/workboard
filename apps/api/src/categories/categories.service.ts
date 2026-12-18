@@ -6,12 +6,56 @@ import {
 } from "@nestjs/common";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { Actor } from "../auth";
+import { parseCategoryListQuery } from "./categories.validation";
 
 export class CategoriesService {
   constructor(private readonly db: PrismaClient) {}
 
-  list() {
-    return this.db.category.findMany({ orderBy: { name: "asc" } });
+  async list(query?: Record<string, string | undefined>) {
+    if (!query || Object.keys(query).length === 0)
+      return this.db.category.findMany({ orderBy: { name: "asc" } });
+
+    const { page, pageSize, search, usage, sort, direction } =
+      parseCategoryListQuery(query);
+    const where: Prisma.CategoryWhereInput = {
+      ...(search ? { name: { contains: search, mode: "insensitive" } } : {}),
+      ...(usage === "used"
+        ? { tasks: { some: {} } }
+        : usage === "unused"
+          ? { tasks: { none: {} } }
+          : {}),
+    };
+    const orderBy: Prisma.CategoryOrderByWithRelationInput =
+      sort === "taskCount"
+        ? { tasks: { _count: direction } }
+        : { [sort]: direction };
+    const [rows, totalItems] = await this.db.$transaction([
+      this.db.category.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          createdAt: true,
+          _count: { select: { tasks: true } },
+        },
+        orderBy: [orderBy, { id: "asc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.db.category.count({ where }),
+    ]);
+    return {
+      data: rows.map(({ _count, ...category }) => ({
+        ...category,
+        taskCount: _count.tasks,
+      })),
+      meta: {
+        page,
+        pageSize,
+        totalItems,
+        totalPages: Math.ceil(totalItems / pageSize),
+      },
+    };
   }
 
   async create(actor: Actor, rawName: unknown) {

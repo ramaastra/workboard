@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from "@nestjs/common";
 import { Actor, AuthGuard, CurrentActor } from "../auth";
@@ -20,8 +21,8 @@ export class CategoriesController {
   ) {}
 
   @Get()
-  list() {
-    return this.categories.list();
+  list(@Query() query: Record<string, string | undefined>) {
+    return this.categories.list(query);
   }
 
   @Post()

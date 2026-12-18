@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ForbiddenException } from "@nestjs/common";
-import { EventsService } from "./events.service";
+import { EventWriter, EventsService } from "./events.service";
+import { PrismaService } from "../prisma.service";
 import {
   assertEventAdmin,
   createFrontendEventInput,
@@ -122,8 +123,73 @@ test("event listing authorization and pagination/filter validation", async () =>
   assert.doesNotThrow(() => assertEventAdmin("ADMIN"));
   assert.deepEqual(
     parseEventQuery({ page: "2", pageSize: "25", source: "BACKEND", actorId }),
-    { page: 2, pageSize: 25, source: "BACKEND", actorId },
+    {
+      page: 2,
+      pageSize: 25,
+      source: "BACKEND",
+      actorId,
+      sort: "occurredAt",
+      direction: "desc",
+    },
   );
   assert.throws(() => parseEventQuery({ pageSize: "101" }));
   assert.throws(() => parseEventQuery({ unbounded: "true" }));
+  assert.deepEqual(
+    parseEventQuery({
+      search: " task.created ",
+      sort: "eventName",
+      direction: "asc",
+    }),
+    {
+      page: 1,
+      pageSize: 20,
+      search: "task.created",
+      sort: "eventName",
+      direction: "asc",
+    },
+  );
+  assert.throws(() => parseEventQuery({ search: "x".repeat(201) }));
+  assert.throws(() => parseEventQuery({ sort: "metadata" }));
+  assert.throws(() => parseEventQuery({ direction: "sideways" }));
+});
+
+test("event listing adds actor and task names with detail links only", async () => {
+  const event = {
+    eventId,
+    schemaVersion: 1,
+    eventName: "task.viewed" as const,
+    source: "FRONTEND" as const,
+    actorId,
+    entityType: "TASK" as const,
+    entityId: taskId,
+    metadata: { entryPoint: "DIRECT_LINK" },
+    occurredAt: new Date(),
+    receivedAt: new Date(),
+  };
+  const db = {
+    user: {
+      findMany: async () => [
+        { id: actorId, name: "Ari Employee", status: "ACTIVE" },
+      ],
+    },
+    task: {
+      findMany: async () => [{ id: taskId, title: "Review quarterly plan" }],
+    },
+    comment: { findMany: async () => [] },
+  } as unknown as PrismaService;
+  const store = {
+    insertOnce: async () => undefined,
+    list: async () => ({
+      data: [event],
+      meta: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+    }),
+  } as unknown as EventWriter;
+  const service = new EventsService(store, db);
+
+  const result = await service.list({ page: 1, pageSize: 20 });
+  assert.equal(result.data[0].actorName, "Ari Employee");
+  assert.equal(result.data[0].actorHref, `/employees/${actorId}`);
+  assert.equal(result.data[0].entityName, "Review quarterly plan");
+  assert.equal(result.data[0].entityHref, `/tasks/${taskId}`);
+  assert.equal("description" in result.data[0], false);
 });

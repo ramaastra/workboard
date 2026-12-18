@@ -18,6 +18,10 @@ import {
   CommandList,
 } from "./command";
 import { cn } from "@/lib/utils";
+import {
+  normalizeSearchableSelectOptions,
+  type SearchableSelectOptionInput,
+} from "@/lib/searchable-select-options";
 
 export function SearchableSelect({
   id,
@@ -33,7 +37,7 @@ export function SearchableSelect({
 }: {
   id: string;
   label: string;
-  options: string[];
+  options: SearchableSelectOptionInput[];
   value: string | string[];
   onChange: (value: string | string[]) => void;
   multiple?: boolean;
@@ -44,6 +48,14 @@ export function SearchableSelect({
 }) {
   const selected = Array.isArray(value) ? value : value ? [value] : [];
   const selectedKey = selected.join("\u0000");
+  const normalizedOptions = normalizeSearchableSelectOptions(options);
+  const optionsByValue = new Map(
+    normalizedOptions.map((option) => [option.value, option]),
+  );
+  const selectedOptions = selected.map(
+    (item) =>
+      optionsByValue.get(item) ?? { key: item, value: item, label: item },
+  );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [chipsExpanded, setChipsExpanded] = useState(false);
@@ -52,10 +64,12 @@ export function SearchableSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const shown = useMemo(
     () =>
-      options.filter((option) =>
-        option.toLowerCase().includes(query.toLowerCase()),
+      normalizedOptions.filter((option) =>
+        `${option.label} ${option.searchText ?? ""}`
+          .toLowerCase()
+          .includes(query.toLowerCase()),
       ),
-    [options, query],
+    [normalizedOptions, query],
   );
 
   useLayoutEffect(() => {
@@ -154,26 +168,26 @@ export function SearchableSelect({
                     chipsExpanded ? "w-full flex-wrap" : "flex-nowrap",
                   )}
                 >
-                  {selected
+                  {selectedOptions
                     .slice(
                       0,
                       chipsExpanded ? selected.length : visibleChipCount,
                     )
                     .map((item) => (
                       <span
-                        key={item}
+                        key={item.value}
                         className="inline-flex max-w-full items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs text-accent-foreground"
                       >
-                        <span className="max-w-36 truncate">{item}</span>
+                        <span className="max-w-36 truncate">{item.label}</span>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon-sm"
                           className="size-5 min-h-5 shrink-0 text-muted-foreground hover:text-foreground"
-                          aria-label={`Remove ${item}`}
+                          aria-label={`Remove ${item.label}`}
                           onClick={(event) => {
                             event.stopPropagation();
-                            choose(item);
+                            choose(item.value);
                           }}
                         >
                           <X className="size-3" aria-hidden="true" />
@@ -200,9 +214,9 @@ export function SearchableSelect({
                         role="tooltip"
                         className="invisible absolute bottom-full left-0 z-50 mb-2 min-w-max rounded-lg border border-border bg-popover px-3 py-2 text-sm text-popover-foreground opacity-0 shadow-[0_8px_24px_rgb(41_39_36/10%)] transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
                       >
-                        {selected.slice(visibleChipCount).map((item) => (
-                          <span key={item} className="block">
-                            {item}
+                        {selectedOptions.slice(visibleChipCount).map((item) => (
+                          <span key={item.value} className="block">
+                            {item.label}
                           </span>
                         ))}
                       </span>
@@ -213,13 +227,13 @@ export function SearchableSelect({
                   className="pointer-events-none invisible absolute left-0 top-0 flex w-max flex-nowrap gap-1"
                   aria-hidden="true"
                 >
-                  {selected.map((item) => (
+                  {selectedOptions.map((item) => (
                     <span
-                      key={`measure-${item}`}
+                      key={`measure-${item.value}`}
                       data-measure-chip
                       className="inline-flex max-w-full items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs text-accent-foreground"
                     >
-                      <span className="max-w-36 truncate">{item}</span>
+                      <span className="max-w-36 truncate">{item.label}</span>
                       <span className="size-5 shrink-0" />
                     </span>
                   ))}
@@ -301,7 +315,7 @@ export function SearchableSelect({
                   !selected.length && "text-muted-foreground",
                 )}
               >
-                {selected[0] || `Select ${label.toLowerCase()}`}
+                {selectedOptions[0]?.label || `Select ${label.toLowerCase()}`}
               </span>
               {!selected.length && (
                 <ChevronDown
@@ -351,21 +365,21 @@ export function SearchableSelect({
           >
             <CommandEmpty>No matches found.</CommandEmpty>
             {shown.map((option) => {
-              const active = selected.includes(option);
+              const active = selected.includes(option.value);
               const disabled = multiple && !active && selected.length >= max;
               return (
                 <CommandItem
-                  key={option}
-                  value={option}
+                  key={option.key}
+                  value={option.value}
                   disabled={disabled}
                   aria-selected={active}
-                  onSelect={() => choose(option)}
+                  onSelect={() => choose(option.value)}
                   className={cn(
                     active &&
                       "bg-accent text-accent-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground",
                   )}
                 >
-                  <span>{option}</span>
+                  <span>{option.label}</span>
                   {active && (
                     <Check
                       className="ml-auto size-4 text-primary"
@@ -379,7 +393,7 @@ export function SearchableSelect({
           {multiple && (
             <span className="sr-only" aria-live="polite" aria-atomic="true">
               {selected.length
-                ? `${label}: ${selected.join(", ")} selected`
+                ? `${label}: ${selectedOptions.map((item) => item.label).join(", ")} selected`
                 : `No ${label.toLowerCase()} selected`}
             </span>
           )}

@@ -148,7 +148,13 @@ test("registration rejects case-insensitive duplicate email", async () => {
 test("employee list query is bounded and paginated", () => {
   assert.deepEqual(
     parseEmployeeListQuery({ page: "2", pageSize: "10", search: " ada " }),
-    { page: 2, pageSize: 10, search: "ada" },
+    {
+      page: 2,
+      pageSize: 10,
+      search: "ada",
+      sort: "name",
+      direction: "asc",
+    },
   );
   assert.throws(
     () => parseEmployeeListQuery({ pageSize: "1000" }),

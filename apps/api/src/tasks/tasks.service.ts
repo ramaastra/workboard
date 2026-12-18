@@ -19,6 +19,7 @@ import {
   transition,
 } from "./task-policy";
 import { EventsService } from "../events/events.service";
+import { parseTaskListQuery } from "./task-list-query";
 
 const taskSelect = {
   id: true,
@@ -199,62 +200,44 @@ export class TasksService {
   }
 
   async list(actor: TaskActor, q: Record<string, string | undefined>) {
-    const page = Math.max(1, Number(q.page) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(q.pageSize) || 20));
-    const categoryIds = q.categoryIds?.split(",").filter(Boolean);
-    const status = q.status?.split(",").filter(Boolean) as
-      | TaskStatus[]
-      | undefined;
-    const priority = q.priority?.split(",").filter(Boolean) as
-      | TaskPriority[]
-      | undefined;
-    if (status?.some((x) => !Object.values(TaskStatus).includes(x)))
-      throw new UnprocessableEntityException("Invalid status filter");
-    if (priority?.some((x) => !Object.values(TaskPriority).includes(x)))
-      throw new UnprocessableEntityException("Invalid priority filter");
-    const uuid =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (categoryIds?.some((x) => !uuid.test(x)))
-      throw new UnprocessableEntityException("Invalid category filter");
-    for (const value of [q.from, q.to])
-      if (value && Number.isNaN(Date.parse(value)))
-        throw new UnprocessableEntityException("Invalid date filter");
-    if (q.search && q.search.length > 200)
-      throw new UnprocessableEntityException(
-        "Search must be at most 200 characters",
-      );
-    const searchWhere: Prisma.TaskWhereInput | undefined = q.search
+    const query = parseTaskListQuery(q);
+    if (query.view === "All company tasks" && actor.role !== "ADMIN")
+      throw new ForbiddenException();
+    const searchWhere: Prisma.TaskWhereInput | undefined = query.search
       ? {
           OR: [
-            { title: { contains: q.search, mode: "insensitive" } },
-            { description: { contains: q.search, mode: "insensitive" } },
+            { title: { contains: query.search, mode: "insensitive" } },
+            { description: { contains: query.search, mode: "insensitive" } },
             {
               status: {
                 in: Object.values(TaskStatus).filter((x) =>
-                  x.toLowerCase().includes(q.search!.toLowerCase()),
+                  x
+                    .replaceAll("_", " ")
+                    .toLowerCase()
+                    .includes(query.search!.toLowerCase()),
                 ),
               },
             },
             {
               priority: {
                 in: Object.values(TaskPriority).filter((x) =>
-                  x.toLowerCase().includes(q.search!.toLowerCase()),
+                  x.toLowerCase().includes(query.search!.toLowerCase()),
                 ),
               },
             },
             {
               creator: {
                 OR: [
-                  { name: { contains: q.search, mode: "insensitive" } },
-                  { email: { contains: q.search, mode: "insensitive" } },
+                  { name: { contains: query.search, mode: "insensitive" } },
+                  { email: { contains: query.search, mode: "insensitive" } },
                 ],
               },
             },
             {
               assignee: {
                 OR: [
-                  { name: { contains: q.search, mode: "insensitive" } },
-                  { email: { contains: q.search, mode: "insensitive" } },
+                  { name: { contains: query.search, mode: "insensitive" } },
+                  { email: { contains: query.search, mode: "insensitive" } },
                 ],
               },
             },
@@ -262,7 +245,7 @@ export class TasksService {
               categories: {
                 some: {
                   category: {
-                    name: { contains: q.search, mode: "insensitive" },
+                    name: { contains: query.search, mode: "insensitive" },
                   },
                 },
               },
@@ -270,64 +253,109 @@ export class TasksService {
           ],
         }
       : undefined;
-    const where: Prisma.TaskWhereInput = {
-      deletedAt: null,
-      ...(actor.role === "ADMIN"
-        ? {}
-        : {
-            AND: [
-              { OR: [{ creatorId: actor.id }, { assigneeId: actor.id }] },
-              ...(searchWhere ? [searchWhere] : []),
-            ],
-          }),
-      ...(status?.length ? { status: { in: status } } : {}),
-      ...(priority?.length ? { priority: { in: priority } } : {}),
-      ...(q.assigneeId ? { assigneeId: q.assigneeId } : {}),
-      ...(categoryIds?.length
-        ? { categories: { some: { categoryId: { in: categoryIds } } } }
-        : {}),
-      ...(q.overdue === "true"
-        ? {
-            dueDate: { lt: this.todayUtc() },
-            status: { in: [TaskStatus.TODO, TaskStatus.IN_PROGRESS] },
-          }
-        : {}),
-      ...(q.from || q.to
-        ? {
-            createdAt: {
-              ...(q.from ? { gte: new Date(q.from) } : {}),
-              ...(q.to ? { lte: new Date(q.to) } : {}),
-            },
-          }
-        : {}),
-      ...(actor.role === "ADMIN" && searchWhere ? searchWhere : {}),
+    const and: Prisma.TaskWhereInput[] = [{ deletedAt: null }];
+    if (actor.role !== "ADMIN")
+      and.push({ OR: [{ creatorId: actor.id }, { assigneeId: actor.id }] });
+    if (query.view === "Assigned to me") and.push({ assigneeId: actor.id });
+    if (query.view === "Created by me" || query.view === "Awaiting review")
+      and.push({ creatorId: actor.id });
+    if (query.view === "Awaiting review")
+      and.push({ status: TaskStatus.IN_REVIEW });
+    if (query.status.length) and.push({ status: { in: query.status } });
+    if (query.priority.length) and.push({ priority: { in: query.priority } });
+    if (query.title)
+      and.push({ title: { contains: query.title, mode: "insensitive" } });
+    if (query.assigneeNames.length)
+      and.push({
+        OR: query.assigneeNames.map((name) => ({
+          assignee: { name: { equals: name, mode: "insensitive" } },
+        })),
+      });
+    if (query.creatorNames.length)
+      and.push({
+        OR: query.creatorNames.map((name) => ({
+          creator: { name: { equals: name, mode: "insensitive" } },
+        })),
+      });
+    if (query.assigneeId) and.push({ assigneeId: query.assigneeId });
+    if (query.creatorId) and.push({ creatorId: query.creatorId });
+    if (query.categoryIds.length)
+      and.push({
+        categories: { some: { categoryId: { in: query.categoryIds } } },
+      });
+    if (query.overdue)
+      and.push({
+        dueDate: { lt: this.todayUtc() },
+        status: { in: [TaskStatus.TODO, TaskStatus.IN_PROGRESS] },
+      });
+    if (query.dueDate) {
+      const date = new Date(query.dueDate);
+      and.push({
+        dueDate:
+          query.dueOperator === "before"
+            ? { lt: date }
+            : query.dueOperator === "after"
+              ? { gt: date }
+              : { equals: date },
+      });
+    }
+    if (query.dueFrom || query.dueTo)
+      and.push({
+        dueDate: {
+          ...(query.dueFrom ? { gte: new Date(query.dueFrom) } : {}),
+          ...(query.dueTo ? { lte: new Date(query.dueTo) } : {}),
+        },
+      });
+    if (query.createdFrom || query.createdTo) {
+      const end = query.createdTo ? new Date(query.createdTo) : undefined;
+      if (end && /^\d{4}-\d{2}-\d{2}$/.test(query.createdTo!))
+        end.setUTCDate(end.getUTCDate() + 1);
+      and.push({
+        createdAt: {
+          ...(query.createdFrom ? { gte: new Date(query.createdFrom) } : {}),
+          ...(end
+            ? /^\d{4}-\d{2}-\d{2}$/.test(query.createdTo!)
+              ? { lt: end }
+              : { lte: end }
+            : {}),
+        },
+      });
+    }
+    if (searchWhere) and.push(searchWhere);
+    const where: Prisma.TaskWhereInput = { AND: and };
+    const sortFields: Record<
+      (typeof query)["sort"],
+      Prisma.TaskOrderByWithRelationInput
+    > = {
+      createdAt: { createdAt: query.direction },
+      dueDate: { dueDate: query.direction },
+      priority: { priority: query.direction },
+      title: { title: query.direction },
+      status: { status: query.direction },
+      assignee: { assignee: { name: query.direction } },
+      creator: { creator: { name: query.direction } },
     };
-    const sort =
-      q.sort === "dueDate"
-        ? { dueDate: q.direction === "asc" ? "asc" : "desc" }
-        : q.sort === "priority"
-          ? { priority: q.direction === "asc" ? "asc" : "desc" }
-          : { createdAt: q.direction === "asc" ? "asc" : "desc" };
+    const sort = sortFields[query.sort];
     const [data, totalItems] = await this.db.$transaction([
       this.db.task.findMany({
         where,
         select: taskSelect,
         orderBy: [
           sort as Prisma.TaskOrderByWithRelationInput,
-          { id: q.direction === "asc" ? "asc" : "desc" },
+          { id: query.direction },
         ],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
       }),
       this.db.task.count({ where }),
     ]);
     return {
       data,
       meta: {
-        page,
-        pageSize,
+        page: query.page,
+        pageSize: query.pageSize,
         totalItems,
-        totalPages: Math.ceil(totalItems / pageSize),
+        totalPages: Math.ceil(totalItems / query.pageSize),
       },
     };
   }
