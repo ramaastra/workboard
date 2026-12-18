@@ -27,6 +27,8 @@
   --overlay: #292724;
   --avatar-bg: #e9ded3;
   --avatar-foreground: #57463b;
+  --role-admin: #65449a;
+  --role-admin-bg: #f0eafb;
   --sidebar: #f5f0ea;
   --surface-hover: #f5f0ea;
   --surface-pressed: #e8e1d9;
@@ -70,6 +72,8 @@
   --color-overlay: var(--overlay);
   --color-avatar-bg: var(--avatar-bg);
   --color-avatar-foreground: var(--avatar-foreground);
+  --color-role-admin: var(--role-admin);
+  --color-role-admin-bg: var(--role-admin-bg);
   --color-sidebar: var(--sidebar);
   --color-surface-hover: var(--surface-hover);
   --color-surface-pressed: var(--surface-pressed);
@@ -125,13 +129,4 @@
   :focus-visible {
     @apply outline-none;
   }
-}
-
-body[data-scroll-locked="1"] [data-slot="task-results-scroll"] {
-  scrollbar-width: none;
-}
-
-body[data-scroll-locked="1"]
-  [data-slot="task-results-scroll"]::-webkit-scrollbar {
-  display: none;
 }

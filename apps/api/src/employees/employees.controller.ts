@@ -23,6 +23,14 @@ export class EmployeesController {
     return this.employees.list(query);
   }
 
+  @Get("management")
+  listManagement(
+    @CurrentActor() actor: Actor,
+    @Query() query: Record<string, string | undefined>,
+  ) {
+    return this.employees.listManagement(actor, query);
+  }
+
   @Get(":id")
   get(@Param("id") id: string) {
     return this.employees.get(id);

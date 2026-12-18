@@ -43,9 +43,21 @@ export function validateCreateEmployeeInput(
 export function parseEmployeeListQuery(
   query: Record<string, string | undefined>,
 ) {
+  const roles = ["ADMIN", "EMPLOYEE"] as const;
+  const statuses = ["ACTIVE", "INVITED", "EXPIRED"] as const;
+  const sorts = ["name", "email", "role", "createdAt"] as const;
   if (
     Object.keys(query).some(
-      (key) => !["page", "pageSize", "search"].includes(key),
+      (key) =>
+        ![
+          "page",
+          "pageSize",
+          "search",
+          "role",
+          "status",
+          "sort",
+          "direction",
+        ].includes(key),
     )
   )
     throw new UnprocessableEntityException("Unexpected employee list filter");
@@ -62,5 +74,25 @@ export function parseEmployeeListQuery(
     throw new UnprocessableEntityException(
       "Search must be at most 200 characters",
     );
-  return { page, pageSize, ...(search ? { search } : {}) };
+  const role = query.role;
+  const status = query.status;
+  const sort = query.sort ?? "name";
+  const direction = (query.direction ?? "asc") as "asc" | "desc";
+  if (role && !roles.includes(role as (typeof roles)[number]))
+    throw new UnprocessableEntityException("Invalid employee role filter");
+  if (status && !statuses.includes(status as (typeof statuses)[number]))
+    throw new UnprocessableEntityException("Invalid employee status filter");
+  if (!sorts.includes(sort as (typeof sorts)[number]))
+    throw new UnprocessableEntityException("Invalid employee sort field");
+  if (direction !== "asc" && direction !== "desc")
+    throw new UnprocessableEntityException("Invalid sort direction");
+  return {
+    page,
+    pageSize,
+    ...(search ? { search } : {}),
+    ...(role ? { role: role as (typeof roles)[number] } : {}),
+    ...(status ? { status: status as (typeof statuses)[number] } : {}),
+    sort: sort as (typeof sorts)[number],
+    direction,
+  };
 }

@@ -98,7 +98,7 @@ export function Textarea({
       ref={localRef}
       data-slot="textarea"
       className={cn(
-        "flex min-h-20 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground hover:not-focus-visible:border-input-hover focus-visible:border-ring disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground aria-invalid:border-destructive",
+        "flex min-h-[88px] w-full min-w-0 rounded-lg border border-input bg-card px-2.5 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground hover:not-focus-visible:border-input-hover focus-visible:border-ring disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground aria-invalid:border-destructive",
         autoResize && "resize-none overflow-y-hidden",
         className,
       )}

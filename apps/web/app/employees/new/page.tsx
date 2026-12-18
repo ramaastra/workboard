@@ -1,21 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Input } from "@/components/ui/controls";
+import { BackLink } from "@/components/ui/back-link";
+import { FormField } from "@/components/ui/form-field";
+import { toast } from "sonner";
 
 export default function NewEmployeePage() {
   const router = useRouter();
   const [admin, setAdmin] = useState<boolean | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [created, setCreated] = useState<{ id: string; name: string } | null>(
-    null,
-  );
   useEffect(() => {
     fetch("/api/auth/me")
       .then(async (r) => {
@@ -35,87 +33,79 @@ export default function NewEmployeePage() {
       setError("Name must be 1 to 150 characters.");
       return;
     }
-    if ([...password].length < 15) {
-      setError("Password must be at least 15 characters.");
-      return;
-    }
     setBusy(true);
     try {
-      const response = await fetch("/api/employees", {
+      const response = await fetch("/api/invitations", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ name, email }),
       });
       const body = await response.json();
       if (!response.ok)
-        throw new Error(body.message ?? "Could not register employee.");
-      setCreated({ id: body.id, name: body.name });
-      setPassword("");
+        throw new Error(body.message ?? "Could not send employee invitation.");
+      toast.success("Invitation email sent.", {
+        id: `employee-${body.id}-created`,
+      });
+      router.push("/employees");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not register employee.");
+      const message =
+        e instanceof Error ? e.message : "Could not send employee invitation.";
+      setError(message);
+      toast.error(message, { id: "employee-create-error" });
     } finally {
       setBusy(false);
     }
   }
   if (admin === null)
-    return <p role="status">Checking administrator access…</p>;
+    return (
+      <p
+        role="status"
+        className="rounded-xl border border-border bg-card px-6 py-12 text-center text-sm text-muted-foreground"
+      >
+        Checking administrator access…
+      </p>
+    );
   if (!admin)
     return (
-      <div>
-        <h1 className="text-2xl font-bold">Administrator access required</h1>
-        <p className="mt-2 text-muted-foreground">
-          Only administrators can register employees.
-        </p>
-        <Link
-          className="mt-4 inline-block text-primary underline"
-          href="/employees"
-        >
-          Return to employees
-        </Link>
-      </div>
-    );
-  if (created)
-    return (
-      <div className="max-w-xl rounded-lg border border-border bg-card p-6">
-        <p role="status" className="font-semibold">
-          {created.name} was registered successfully.
-        </p>
-        <p className="mt-2 text-sm text-muted-foreground">
-          The account is active and can sign in with its assigned password.
-        </p>
-        <div className="mt-5 flex gap-3">
-          <Button onClick={() => router.push(`/employees/${created.id}`)}>
-            View employee
-          </Button>
-          <Button variant="outline" onClick={() => router.push("/employees")}>
-            Employee directory
-          </Button>
+      <section className="max-w-[1500px]">
+        <BackLink onClick={() => router.push("/employees")}>
+          Back to employees
+        </BackLink>
+        <div className="mb-5 border-b border-border pb-4">
+          <h1 className="text-page-title font-semibold">
+            Administrator access required
+          </h1>
         </div>
-      </div>
+        <p className="mt-2 text-muted-foreground">
+          Only administrators can invite employees.
+        </p>
+      </section>
     );
   return (
-    <section className="max-w-xl">
-      <Link className="text-sm text-primary underline" href="/employees">
-        ← Employee directory
-      </Link>
-      <h1 className="mb-6 mt-3 text-3xl font-bold">Register employee</h1>
+    <section className="max-w-[1500px]">
+      <BackLink onClick={() => router.push("/employees")}>
+        Back to employees
+      </BackLink>
+      <div className="mb-5 border-b border-border pb-4">
+        <h1 className="text-page-title font-semibold">Invite employee</h1>
+      </div>
       <form
         onSubmit={submit}
-        className="grid gap-4 rounded-lg border border-border bg-card p-6"
+        className="mx-auto grid w-full max-w-2xl gap-4 rounded-xl border border-border bg-card p-6"
       >
-        <label className="grid gap-1 text-sm font-semibold">
-          Full name
+        <FormField id="employee-name" label="Full name" required>
           <Input
+            id="employee-name"
             required
             maxLength={150}
             autoComplete="name"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-        </label>
-        <label className="grid gap-1 text-sm font-semibold">
-          Email
+        </FormField>
+        <FormField id="employee-email" label="Email" required>
           <Input
+            id="employee-email"
             required
             type="email"
             maxLength={320}
@@ -123,31 +113,25 @@ export default function NewEmployeePage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-        </label>
-        <label className="grid gap-1 text-sm font-semibold">
-          Initial password
-          <Input
-            required
-            type="password"
-            minLength={15}
-            maxLength={256}
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <span className="text-xs font-normal text-muted-foreground">
-            At least 15 characters. Share it with the employee through your
-            established secure channel.
-          </span>
-        </label>
+        </FormField>
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
-        <Button type="submit" disabled={busy}>
-          {busy ? "Registering…" : "Register employee"}
-        </Button>
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => router.push("/employees")}
+            disabled={busy}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={busy}>
+            {busy ? "Sending invitation…" : "Send invitation"}
+          </Button>
+        </div>
       </form>
     </section>
   );

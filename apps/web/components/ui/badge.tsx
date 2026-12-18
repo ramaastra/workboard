@@ -9,6 +9,9 @@ const badgeVariants = cva(
         default: "border-transparent bg-primary text-primary-foreground",
         secondary: "border-transparent bg-secondary text-secondary-foreground",
         outline: "border-border bg-card text-foreground",
+        employee:
+          "border-transparent bg-status-progress-bg text-status-progress",
+        admin: "border-transparent bg-role-admin-bg text-role-admin",
         todo: "border-transparent bg-status-todo-bg text-status-todo",
         progress:
           "border-transparent bg-status-progress-bg text-status-progress",

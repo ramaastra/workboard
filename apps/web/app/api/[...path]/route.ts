@@ -20,8 +20,15 @@ async function proxy(
     (route === "auth/login" && req.method === "POST") ||
     (route === "auth/me" && req.method === "GET") ||
     (route === "auth/logout" && req.method === "POST") ||
-    (/^employees(?:\/[0-9a-f-]+)?$/i.test(route) && req.method === "GET") ||
+    (/^employees(?:\/(?:management|[0-9a-f-]+))?$/i.test(route) &&
+      req.method === "GET") ||
     (route === "employees" && req.method === "POST") ||
+    (route === "invitations" && ["GET", "POST"].includes(req.method)) ||
+    (/^invitations\/[0-9a-f-]+$/i.test(route) && req.method === "GET") ||
+    (/^invitations\/[0-9a-f-]+\/(resend|revoke)$/i.test(route) &&
+      req.method === "POST") ||
+    (["invitations/validate", "invitations/accept"].includes(route) &&
+      req.method === "POST") ||
     (allowed.test(route) &&
       ["GET", "POST", "PATCH", "DELETE"].includes(req.method));
   if (!supported)
@@ -57,6 +64,21 @@ async function proxy(
     const res = NextResponse.json({ ok: true });
     res.cookies.set("workboard_session", "", { ...opts, maxAge: 0 });
     return res;
+  }
+  if (["invitations/validate", "invitations/accept"].includes(route)) {
+    const upstream = await fetch(`${base}/${route}`, {
+      method: req.method,
+      headers: { "content-type": "application/json" },
+      body: await req.text(),
+      cache: "no-store",
+    });
+    return new NextResponse(await upstream.text(), {
+      status: upstream.status,
+      headers: {
+        "content-type":
+          upstream.headers.get("content-type") ?? "application/json",
+      },
+    });
   }
   if (!token)
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
