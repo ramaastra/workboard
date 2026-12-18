@@ -1,12 +1,14 @@
 # Workboard — Technical Architecture
 
-Status: Checkpoint 0 baseline · 2026-12-17
+Status: Approved design baseline · 2026-12-17
+
+This document includes both implemented architecture and forward-looking design notes. The current shipped endpoint surface and known limitations are summarized in `README.md`; proposed API operations below should not be read as implemented unless identified as such there.
 
 ## 1. System overview
 
 - **Monorepo:** `apps/web` (Next.js App Router, TypeScript, Tailwind), `apps/api` (NestJS, TypeScript), optional `packages/shared` only when it simplifies shared contracts.
 - **Browser:** connects to same-origin Next.js route handlers/BFF for authenticated API calls. A server-side proxy forwards necessary requests and authentication to NestJS; do not expose private API secrets or duplicate business rules in Next.js.
-- **NestJS:** REST under `/api/v1`, validation DTOs, JWT authentication, role/resource policy checks, task workflow service, persistence adapters, Swagger/OpenAPI, structured API errors.
+- **NestJS:** REST under `/api/v1`, validated inputs, JWT authentication, role/resource policy checks, task workflow service, persistence adapters, and structured API errors. Swagger/OpenAPI is not currently configured.
 - **PostgreSQL + Prisma:** transactional domain entities, relational constraints, polymorphic AuditLog.
 - **MongoDB + Mongoose:** application analytics events, flexible event-specific metadata and indexes.
 - **Mailpit:** locally captured SMTP invitation emails; NestJS uses an SMTP adapter, e.g. Nodemailer.
@@ -104,12 +106,12 @@ Return `401` unauthenticated, `403` forbidden for known resources, `404` for mis
 ## 5. API outline (`/api/v1`)
 
 **Authentication / profile**
-- `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/change-password`.
+- Implemented authentication routes are `POST /auth/login`, `POST /auth/logout`, and `GET /auth/me`. Password change/profile settings are not currently implemented.
 - Auth and invitation endpoints that are public only expose the minimal intended operations.
 
 **Invitations / employees**
-- `POST /invitations` (admin), `POST /invitations/:id/resend` (admin), `POST /invitations/:id/revoke` (admin), `GET /invitations/accept?token=...` (public validation as needed), `POST /invitations/accept` (public single-use acceptance).
-- `GET /employees` (active searchable directory; admin may request broader statuses), `GET /employees/:id` (appropriate projection), `POST /employees/:id/deactivate`, `POST /employees/:id/reactivate`, `POST /employees/bulk-handover` (admin).
+- Implemented invitations: `GET /invitations`, `POST /invitations`, `POST /invitations/:id/resend`, and `POST /invitations/:id/revoke` (admin); `POST /invitations/validate` and `POST /invitations/accept` (public).
+- Implemented employee routes: `GET /employees` (active searchable directory), `GET /employees/management` (admin paginated employee/invitation list), `GET /employees/:id`, and `POST /employees` (admin direct employee creation). Deactivation/reactivation and bulk handover are future work.
 
 **Tasks / workflow**
 - `GET /tasks` (scoped filters/search/sort/pagination), `POST /tasks`, `GET /tasks/:id`, `PATCH /tasks/:id`, `DELETE /tasks/:id` (soft delete).
@@ -121,8 +123,8 @@ Return `401` unauthenticated, `403` forbidden for known resources, `404` for mis
 - `GET /tasks/:id/comments`, `POST /tasks/:id/comments`, `PATCH /comments/:id`, `GET /tasks/:id/timeline` (merged comments/audit entries).
 
 **Categories / events**
-- `GET /categories`, `POST /categories`, `PATCH /categories/:id`, `DELETE /categories/:id` (admin write).
-- `POST /events` (authenticated frontend-event allowlist), `GET /events`, `GET /events/:eventId` (admin-only).
+- Implemented categories: `GET /categories`, `POST /categories`, `PATCH /categories/:id`, and `DELETE /categories/:id` (admin writes).
+- Implemented events: `POST /events` (authenticated frontend-event allowlist) and `GET /events` (admin-only). Event details are returned as part of the list response; there is no `GET /events/:eventId` endpoint.
 - Audit admin exploration endpoint optional; task timeline must be available to authorized participants.
 
 Use a consistent list envelope:
@@ -131,7 +133,7 @@ Use a consistent list envelope:
 {"data": [], "meta": {"page": 1, "pageSize": 20, "totalItems": 0, "totalPages": 0}}
 ```
 
-Allowlisted sort keys; default `createdAt DESC, id DESC` for stable pagination. Default page size 20, max 100. Validate UUIDs, enums, text lengths, dates, query parameters, request size; whitelist DTO fields and reject unknown payload properties. Document endpoint contracts with Swagger and examples.
+Allowlisted sort keys; default page size 20, max 100. Validate UUIDs, enums, text lengths, dates, query parameters, request size; whitelist fields and reject unknown payload properties. Endpoint details are maintained in the README; Swagger is future work.
 
 ## 6. Authentication and browser security
 
@@ -140,7 +142,7 @@ Allowlisted sort keys; default `createdAt DESC, id DESC` for stable pagination. 
 - Preferred session cookie: HttpOnly, Secure under HTTPS, suitable SameSite, scoped Path, host-only (consider `__Host-` on HTTPS deployments). Expire cookie at token expiry. Explicit logout clears cookie; **revocation only works if server checks sessionVersion/status**.
 - Browser uses same-origin Next.js API layer. Avoid forwarding user-controlled host URLs, sensitive request headers, or untrusted redirects. The BFF acts as a narrowly scoped proxy with correct cookie forwarding, caching disabled for user-specific responses, Origin/CSRF controls for unsafe methods, and appropriately configured CORS/network trust between web and API.
 - Rate-limit login, invitation validation/acceptance, registration-related actions, and frontend event ingestion. Generic authentication failure messages. No password hashes or token values in API, audit, analytics, or logs.
-- Invitation acceptance uses random single-use token (hash stored), 24h expiry, revocation and replay checks; do not embed credentials in the URL or forward tokens to third-party analytics.
+- Invitation acceptance uses a random single-use token (hash stored), 24h expiry, revocation and replay checks. Email links put the token in a URL fragment; the browser removes it from the address bar and posts it in the request body. Do not forward tokens to third-party analytics.
 
 ## 7. MongoDB event collection
 
@@ -176,7 +178,7 @@ The API stores events in MongoDB through a lazy Mongoose connection so an unavai
 
 ## 8. Frontend pages and state
 
-- `/login`, `/register` or `/accept-invitation` (invitation acceptance is the registration flow), `/tasks`, `/tasks/[id]`, admin `/employees`, admin `/invitations`, admin `/categories`, admin `/events`, profile/password settings. Route names may be simplified, but keep consistent documented behavior.
+- Implemented pages include `/login`, `/accept-invitation`, `/tasks`, `/tasks/[id]`, `/employees` (invitation status and actions), `/categories`, and `/events`. Profile/password settings are future work.
 - Authenticated shell, role-aware navigation, responsive task list, form validation, comments/timeline, useful empty/loading/errors, clear authorization feedback.
 - Browser localStorage: view, columns, filters, sort, page size. Active search and filters in URL; explicit URL wins. Never store auth tokens in localStorage. No remembered search-history list.
 - Ensure frontend event tracking is triggered by meaningful user interactions, not duplicate React effect mounts. Debounce searches and avoid sending an event for every keystroke.
@@ -186,7 +188,7 @@ The API stores events in MongoDB through a lazy Mongoose connection so an unavai
 - Unit tests: workflow transitions and invalid transitions; policy/authorization; invitation token lifecycle; comment editing time limit; event metadata validation.
 - Integration tests where feasible: transactional task+audit write, conflict handling, task list access scope, bulk handover atomicity, role guards.
 - Frontend tests: at least login/form validation or filtering interaction plus a key task workflow interface.
-- README: prerequisites, environment variables, setup, migration/seed, demo credentials/invitation workflow, running tests, Swagger URL, Mailpit URL, trade-offs, limitations. Do not claim implemented features that are not working.
+- README: prerequisites, environment variables, setup, migration/seed, invitation workflow, running tests, Mailpit URL, API endpoint reference, trade-offs, limitations. Swagger documentation remains future work; do not claim unfinished features.
 - Example `.env.example` may contain names and safe placeholder values only. Never commit live credentials, session secrets, tokens, or private mail configuration.
 
 ## 10. Decisions and trade-offs
